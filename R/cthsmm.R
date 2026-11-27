@@ -42,6 +42,15 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
   omega <- omega[seq_len(nTrans), , drop = FALSE] # rows of the absorbing states are not used
   check_omega(omega[, seq_len(nTrans), drop = FALSE])
   if(!length(tmax) %in% c(1, nTrans)) stop("tmax must have length 1 or nStates.")
+  # the last entry of dm is one interval, not all the remaining mass (only checkable without AD)
+  if(!ad_context()) {
+    full <- which(vapply(dm, function(d) sum(d) > 1 - 1e-8, TRUE))
+    if(length(full) > 0) {
+      warning("dm sums to 1 for state ", paste(full, collapse = ", "), ": its last entry should be the probability of ",
+              "the interval after tmax, not all the remaining probability. Otherwise the dwell times have no tail, ",
+              "and the very large rates make the forward algorithm slow.", call. = FALSE)
+    }
+  }
 
   ## time differences
   if(length(timediff) == nObs - 1) timediff <- c(NA, timediff)

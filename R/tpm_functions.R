@@ -1110,6 +1110,8 @@ generator_inhom <- function(
 #'
 #' @param omega embedded transition probability matrix of dimension \code{c(nStates, nStates + nAbs)}. The last \code{nAbs} columns correspond to absorbing states, which have a single phase each.
 #' @param dm state dwell-time distributions arranged in a list of length \code{nStates}. Each list element needs to be a vector of length m_i, where m_i is the state aggregate size, containing the probabilities \eqn{F(t_k) - F(t_{k-1})} of the intervals \eqn{(t_{k-1}, t_k]}, \eqn{t_k = k \Delta_i}, \eqn{\Delta_i = t_{\max, i} / (m_i - 1)}.
+#' The last entry is the probability of the interval after \eqn{t_{\max, i}}, not all the remaining probability: its hazard continues as an exponential tail.
+#' A single entry gives an exponential dwell time, whose rate \eqn{-\log(1 - d)/t_{\max, i}} matches the probability \eqn{d} of leaving within \eqn{t_{\max, i}}, e.g. \code{pexp(tmax, rate)}.
 #' @param tmax start of the exponential tail, i.e. the end of the equidistant grid: a vector of length \code{nStates}, or a single value used for all states.
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
 #'
@@ -1166,8 +1168,8 @@ coxian_ph <- function(dm, tmax, eps = 1e-10) {
   "diag<-" <- ADoverload("diag<-")
 
   m <- length(dm)
-  if (m < 2) stop("Each state needs at least 2 phases.")
-  Delta <- tmax / (m - 1)
+  # grid of m intervals of length tmax / (m - 1); one phase: one interval (0, tmax] and an exponential dwell time
+  Delta <- tmax / max(m - 1, 1)
 
   Fm <- cumsum(c(0, dm[-m]))
   ci <- max2(dm, eps) / (1 - Fm + eps / 2)
@@ -1181,7 +1183,7 @@ coxian_ph <- function(dm, tmax, eps = 1e-10) {
 
   B <- matrix(0, m, m)
   diag(B) <- -(c(prog_rate_k, 0) + hbar_k)
-  B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
+  if (m > 1) B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
 
   list(B = B, exit = hbar_k)
 }

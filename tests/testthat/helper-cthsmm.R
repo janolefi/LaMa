@@ -14,7 +14,7 @@ ref_grid_dm <- function(cdf, m, tmax) {
 # Coxian phase type of one state: sub-generator B (m x m) and exit rates h (length m)
 ref_coxian <- function(d, tmax) {
   m <- length(d)
-  delta <- tmax / (m - 1)
+  delta <- tmax / max(m - 1, 1)      # one phase: one interval (0, tmax]
   F_before <- c(0, cumsum(d))[1:m]  # F_i((k - 1) delta)
   c_k <- d / (1 - F_before)         # hazard of interval k
   h <- -log(1 - c_k) / delta        # constant hazard rate within interval k

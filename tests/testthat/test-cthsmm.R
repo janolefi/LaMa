@@ -199,6 +199,37 @@ test_that("forward_cthsmm: checks", {
                f(omega = omega_abs, allprobs = P_abs, delta = c(0.6, 0.4)))
 })
 
+test_that("one phase: an exponential dwell time, and with one phase in every state a continuous-time HMM", {
+  rate <- c(0.8, 0.3, 1.5)
+  omega3 <- tpm_switch(c(0.3, -0.2, 0.1))
+  P3 <- cbind(P_ct, runif(n_ct))
+  tmax <- c(2, 5, 1)
+  dm <- lapply(1:3, function(i) pexp(tmax[i], rate[i]))
+  ph <- coxian_ph(dm[[2]], tmax[2])
+  expect_close(-as.matrix(ph$B), rate[2])
+  expect_close(ph$exit, rate[2])
+  # continuous-time HMM with q_ij = rate_i omega_ij
+  Q <- rate * omega3
+  diag(Q) <- -rate
+  Gamma <- tpm_ct(Q, timediff_ct[-1])
+  expect_close(forward_cthsmm(dm, omega3, P3, timediff_ct[-1], tmax, report = FALSE),
+               forward(stationary_ct(Q), array(c(diag(3), Gamma), c(3, 3, n_ct)), P3, report = FALSE))
+  # one phase in one state, several in the other
+  dm2 <- list(pexp(2, 0.8), dm_ct[[2]])
+  Q <- ref_Q(omega_ct, dm2, c(2, tmax_ct[2]))
+  expect_close(forward_cthsmm(dm2, omega_ct, P_ct, timediff_ct[-1], c(2, tmax_ct[2]), report = FALSE),
+               ref_forward_ct(ref_stationary_ct(Q), Q, P_ct[, rep(1:2, c(1, m_ct[2]))], timediff_ct))
+  # mean dwell time 1 / rate
+  nll <- function(par) -forward_cthsmm(dm, omega3 + 0 * par$x, P3, timediff_ct[-1], tmax)
+  expect_close(summary(lama(RTMB::MakeADFun(nll, list(x = 0), silent = TRUE)))$dwell, 1 / rate)
+})
+
+test_that("forward_cthsmm: warning if dm holds all the remaining probability", {
+  dm <- lapply(dm_ct, function(d) d / sum(d))
+  expect_warning(forward_cthsmm(dm, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE), "sums to 1 for state 1, 2")
+  expect_silent(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE))
+})
+
 # ---- model objects ----
 
 # model object with Weibull shapes as parameters, other arguments for forward_cthsmm()

@@ -1,0 +1,164 @@
+expect_close <- function(object, expected, tolerance = 1e-7) {
+  expect_equal(as.numeric(object), as.numeric(expected), tolerance = tolerance)
+}
+
+# initial distribution of the M states: fresh stays in the first phases
+fresh_ct <- function(delta, m, nAbs = 0) {
+  first <- cumsum(c(1, m))[seq_along(m)]
+  replace(numeric(sum(m) + nAbs), first, delta)
+}
+
+# ---- phase-type approximation ----
+
+test_that("coxian_ph matches the construction", {
+  for(i in 1:2) {
+    ph <- coxian_ph(dm_ct[[i]], tmax_ct[i])
+    ref <- ref_coxian(dm_ct[[i]], tmax_ct[i])
+    expect_close(as.matrix(ph$B), ref$B)
+    expect_close(ph$exit, ref$h)
+  }
+})
+
+test_that("coxian_ph: exit probability and expected time of each interval are exact", {
+  d <- dm_ct[[1]]
+  m <- length(d)
+  delta <- tmax_ct[1] / (m - 1)
+  ph <- coxian_ph(d, tmax_ct[1])
+  lambda <- -diag(as.matrix(ph$B))
+  c_k <- d / (1 - c(0, cumsum(d))[1:m])
+  # the stay ends in phase k with probability c_i(k)
+  expect_close((ph$exit / lambda)[-m], c_k[-m])
+  # expected time in phase k = expected time in interval k under the constant hazard h
+  expect_close(1 / lambda[-m], ((1 - exp(-ph$exit * delta)) / ph$exit)[-m])
+})
+
+test_that("coxian_ph: the dwell-time distribution converges to the true one", {
+  cdf <- function(x) pweibull(x, 1.5, 2)
+  tmax <- qweibull(0.99, 1.5, 2)
+  t <- seq(0, 6, length.out = 61)
+  error <- sapply(c(10, 20, 50), function(m) {
+    B <- as.matrix(coxian_ph(ref_grid_dm(cdf, m, tmax), tmax)$B)
+    survival <- sapply(t, function(s) sum(as.matrix(Matrix::expm(B * s))[1, ]))
+    max(abs(survival - (1 - cdf(t))))
+  })
+  expect_true(all(diff(error) < 0))
+  expect_lt(error[3], 0.01)
+  # mean dwell time from the first phase, alpha (-B)^-1 1
+  B <- as.matrix(coxian_ph(ref_grid_dm(cdf, 50, tmax), tmax)$B)
+  expect_equal(sum(solve(-B)[1, ]), 2 * gamma(1 + 1 / 1.5), tolerance = 1e-3)
+})
+
+test_that("generator_cthsmm matches the construction, with and without absorbing states", {
+  Q <- as.matrix(generator_cthsmm(omega_ct, dm_ct, tmax_ct))
+  expect_close(Q, ref_Q(omega_ct, dm_ct, tmax_ct))
+  expect_close(rowSums(Q), rep(0, sum(m_ct)), tolerance = 1e-10)
+  Q <- as.matrix(generator_cthsmm(omega_abs, dm_ct, tmax_ct))
+  expect_close(Q, ref_Q(omega_abs, dm_ct, tmax_ct))
+  expect_equal(dim(Q), c(sum(m_ct) + 1, sum(m_ct) + 1))
+  expect_true(all(Q[sum(m_ct) + 1, ] == 0)) # absorbing
+})
+
+# ---- forward algorithm ----
+
+test_that("forward_cthsmm matches the forward algorithm with dense matrix exponentials", {
+  Q <- ref_Q(omega_ct, dm_ct, tmax_ct)
+  P <- P_ct[, state_ct]
+  # stationary start
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE),
+               ref_forward_ct(ref_stationary_ct(Q), Q, P, timediff_ct))
+  # fresh stays at the start
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, delta = c(0.3, 0.7), report = FALSE),
+               ref_forward_ct(fresh_ct(c(0.3, 0.7), m_ct), Q, P, timediff_ct))
+  # two tracks, timediff of length nObs
+  ID <- rep(1:2, c(12, 18))
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct, tmax_ct, trackID = ID, report = FALSE),
+               ref_forward_ct(ref_stationary_ct(Q), Q, P, timediff_ct, ID))
+  delta <- rbind(c(0.3, 0.7), c(0.9, 0.1))
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct, tmax_ct, trackID = ID, delta = delta, report = FALSE),
+               ref_forward_ct(rbind(fresh_ct(delta[1, ], m_ct), fresh_ct(delta[2, ], m_ct)), Q, P, timediff_ct, ID))
+})
+
+test_that("forward_cthsmm: absorbing state observed at a time or exactly", {
+  Q <- ref_Q(omega_abs, dm_ct, tmax_ct)
+  P <- P_abs[, c(state_ct, 3)]
+  delta <- fresh_ct(c(0.6, 0.4), m_ct, nAbs = 1)
+  # absorbed by the last observation (interval-censored)
+  expect_close(forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4), report = FALSE),
+               ref_forward_ct(delta, Q, P, timediff_ct))
+  # absorbed exactly at the last observation: density of entering the absorbing state
+  exact <- c(rep(FALSE, n_ct - 1), TRUE)
+  ref <- ref_forward_ct(delta, Q, P, timediff_ct, exact = exact)
+  expect_close(forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4),
+                              exact = exact, report = FALSE), ref)
+  # the density is the derivative of the probability of being absorbed by then
+  absorbed_by <- function(h) {
+    td <- timediff_ct
+    td[n_ct] <- td[n_ct] + h
+    exp(ref_forward_ct(delta, Q, P, td))
+  }
+  without_last <- ref_forward_ct(delta, Q, P[-n_ct, ], timediff_ct[-n_ct])
+  expect_equal(ref - without_last, log((absorbed_by(1e-5) - absorbed_by(-1e-5)) / 2e-5) - without_last, tolerance = 1e-6)
+  # delta of length nStates + nAbs
+  expect_close(forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4, 0), report = FALSE),
+               ref_forward_ct(delta, Q, P, timediff_ct))
+  expect_error(forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, report = FALSE), "delta needs to be provided")
+})
+
+test_that("forward_cthsmm: exact gradients with AD", {
+  f <- function(par) {
+    "c" <- RTMB::ADoverload("c") # c(0, x) would drop the AD class of x
+    dm <- lapply(1:2, function(i) {
+      delta <- tmax_ct[i] / (m_ct[i] - 1)
+      diff(c(0, RTMB::pweibull(1:m_ct[i] * delta, exp(par[i]), exp(par[2 + i]))))
+    })
+    forward_cthsmm(dm, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE)
+  }
+  p <- log(c(shape_ct, scale_ct))
+  F <- RTMB::MakeTape(f, p)
+  expect_close(F(p), f(p))
+  numeric_grad <- sapply(seq_along(p), function(j) {
+    e <- replace(0 * p, j, 1e-5)
+    (f(p + e) - f(p - e)) / 2e-5
+  })
+  expect_close(F$jacobian(p), numeric_grad, tolerance = 1e-5)
+})
+
+# ---- known bugs, run with LAMA_KNOWN_BUGS=true ----
+
+test_that("forward_cthsmm: tracks of length one and a single observation", {
+  skip_known_bug("loops 2:n run backwards for one observation")
+  Q <- ref_Q(omega_ct, dm_ct, tmax_ct)
+  P <- P_ct[, state_ct]
+  ID <- rep(1:2, c(1, 29))
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct, tmax_ct, trackID = ID, report = FALSE),
+               ref_forward_ct(ref_stationary_ct(Q), Q, P, timediff_ct, ID))
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct[1, , drop = FALSE], numeric(0), tmax_ct, report = FALSE),
+               log(sum(ref_stationary_ct(Q) * P[1, ])))
+})
+
+test_that("forward_cthsmm: observations of a track must be consecutive", {
+  skip_known_bug("tracks that are not consecutive are joined silently")
+  expect_error(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct, tmax_ct, trackID = rep(c(1, 2, 1), each = 10),
+                              report = FALSE), "consecutive")
+})
+
+test_that("forward_cthsmm: the chain stays in the absorbing state after an exact absorption", {
+  skip_known_bug("after an exact absorption the forward variable stays on the transient phases")
+  Q <- ref_Q(omega_abs, dm_ct, tmax_ct)
+  P <- rbind(P_abs, c(0, 0, 1))[, c(state_ct, 3)] # absorbing state observed once more
+  delta <- fresh_ct(c(0.6, 0.4), m_ct, nAbs = 1)
+  exact <- c(rep(FALSE, n_ct - 1), TRUE, FALSE)
+  timediff <- c(timediff_ct, 1)
+  ref <- ref_forward_ct(delta, Q, P, timediff, exact = exact)
+  expect_close(ref, ref_forward_ct(delta, Q, P[-(n_ct + 1), ], timediff_ct, exact = exact[-(n_ct + 1)])) # adds log(1)
+  expect_close(forward_cthsmm(dm_ct, omega_abs, rbind(P_abs, c(0, 0, 1)), timediff[-1], tmax_ct, delta = c(0.6, 0.4),
+                              exact = exact, report = FALSE), ref)
+})
+
+test_that("forward_cthsmm: exact needs the absorbing state to be observed", {
+  skip_known_bug("exact on a row without an observed absorbing state gives -Inf")
+  P <- P_abs
+  P[n_ct, ] <- c(0.5, 0.5, 0)
+  expect_error(forward_cthsmm(dm_ct, omega_abs, P, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4),
+                              exact = c(rep(FALSE, n_ct - 1), TRUE), report = FALSE), "absorbing")
+})

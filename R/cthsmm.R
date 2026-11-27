@@ -192,3 +192,77 @@ forward_cthsmm_ad <- function(inp, tol = 1e-10, w = NULL){
   }
   l
 }
+
+
+# Decoding ------------------------------------------------------------------
+
+# Input of the decoding functions for a model object of forward_cthsmm(), see prepare_decoding()
+# Q is built again from the reported dm, omega and tmax, delta is the reported one (M states)
+cthsmm_decoding_input <- function(mod){
+  nTrans <- length(mod$dm)
+  # any given delta: it is replaced below, so the stationary one is not needed
+  inp <- prepare_cthsmm(mod$dm, mod$omega, mod$allprobs, mod$timediff, mod$tmax, mod$trackID,
+                        delta = rep(1 / nTrans, nTrans), exact = mod$exact, eps = mod$eps)
+  inp$delta <- mod$delta
+  inp$cthsmm <- TRUE
+  inp
+}
+
+# Local state probabilities of all states (transient and absorbing), summed over the phases (nObs x N)
+# forecast: Pr(S_t = j | x_1, ..., x_t-1) instead of Pr(S_t = j | x_1, ..., x_T)
+# expAv() is slow when called directly without AD, so each step is taped once (inputs: vector and time difference)
+# and the tape is evaluated at every observation; the number of terms still adapts to the time difference
+stateprobs_cthsmm <- function(inp, forecast = FALSE, tol = 1e-10){
+  allprobs <- inp$allprobs
+  state <- inp$state # column of allprobs of each of the M states
+  M <- ncol(inp$delta)
+  Q <- inp$Q
+  step_forward <- RTMB::MakeTape(function(x) RTMB::expAv(Q * x[M + 1], x[1:M], transpose = TRUE, tol = tol), c(rep(1 / M, M), 1))
+  step_backward <- RTMB::MakeTape(function(x) RTMB::expAv(Q * x[M + 1], x[1:M], tol = tol), c(rep(1, M), 1))
+  probs <- matrix(NA_real_, nrow(allprobs), M)
+  filtered <- matrix(0, nrow(allprobs), M)
+
+  for(k in seq_along(inp$start)) {
+    ind <- inp$start[k]:inp$end[k] # observations of track k
+
+    # forward pass: filtered[t, ] is the distribution at t given x_1, ..., x_t
+    for(t in ind) {
+      if(t == ind[1]) {
+        predicted <- inp$delta[k, ]
+      } else {
+        predicted <- step_forward(c(filtered[t - 1, ], inp$timediff[t])) # filtered exp(Q dt)
+      }
+      if(forecast) probs[t, ] <- predicted
+      if(inp$exact[t]) {
+        # exact absorption: the mass enters the observed absorbing states at their rates
+        foo <- numeric(M)
+        foo[inp$absorbing_M] <- as.vector(predicted %*% inp$Qabs) * allprobs[t, inp$absorbing]
+      } else {
+        foo <- predicted * allprobs[t, state]
+      }
+      filtered[t, ] <- foo / sum(foo)
+    }
+    if(forecast) next
+
+    # backward pass with scaled beta: smoothing probabilities are proportional to filtered * beta
+    beta <- rep(1, M)
+    probs[ind[length(ind)], ] <- filtered[ind[length(ind)], ]
+    for(t in rev(ind[-length(ind)])) {
+      # what happens at observation t + 1, applied to beta
+      if(inp$exact[t + 1]) {
+        u <- as.vector(inp$Qabs %*% (allprobs[t + 1, inp$absorbing] * beta[inp$absorbing_M]))
+      } else {
+        u <- allprobs[t + 1, state] * beta
+      }
+      beta <- step_backward(c(u, inp$timediff[t + 1])) # exp(Q dt) u
+      beta <- beta / sum(beta)
+      probs[t, ] <- filtered[t, ] * beta
+    }
+  }
+
+  # sum over the phases of each state
+  probs <- t(rowsum(t(probs), state))
+  probs <- probs / rowSums(probs)
+  dimnames(probs) <- list(NULL, paste0("S", seq_len(ncol(probs))))
+  probs
+}

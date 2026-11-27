@@ -56,7 +56,8 @@ for a given HMM.
 For hidden semi-Markov models fitted with \code{\link{forward_hsmm}}, pass the model object as \code{mod}.
 The probabilities of the N states are then computed on the approximating Markov chain, without building its
 transition matrices, and summed over the states of each aggregate. Observations before \code{first_obs} are not used
-and get \code{NA}.
+and get \code{NA}. For continuous-time HSMMs from \code{\link{forward_cthsmm}}, the probabilities are computed on the approximating
+chain with its matrix exponentials, and include the absorbing states.
 }
 \examples{
 Gamma = tpm(c(-1,-2))

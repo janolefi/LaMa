@@ -258,11 +258,47 @@ test_that("forward_cthsmm: scores, vcov and TIC", {
   expect_true(is.finite(TIC(mod)))
 })
 
+test_that("stateprobs() for continuous-time HSMMs equals the reference with dense matrices", {
+  ID <- rep(1:2, c(12, 18))
+  Q <- ref_Q(omega_ct, dm_ct, tmax_ct)
+  mod <- ct_model(trackID = ID)
+  for(forecast in c(FALSE, TRUE)) {
+    probs <- stateprobs(mod, forecast = forecast)
+    expect_equal(colnames(probs), c("S1", "S2"))
+    expect_close(probs, ref_stateprobs_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct, state_ct, ID, forecast = forecast))
+  }
+  # exact absorption in the middle of the track, absorbing state observed again afterwards
+  P <- P_abs
+  P[20:n_ct, ] <- matrix(c(0, 0, 1), n_ct - 19, 3, byrow = TRUE)
+  exact <- seq_len(n_ct) == 20
+  Q <- ref_Q(omega_abs, dm_ct, tmax_ct)
+  mod <- ct_model(allprobs = P, omega = omega_abs, delta = c(0.6, 0.4), exact = exact)
+  for(forecast in c(FALSE, TRUE)) {
+    probs <- stateprobs(mod, forecast = forecast)
+    expect_close(probs, ref_stateprobs_ct(fresh_ct(c(0.6, 0.4), m_ct, 1), Q, P[, c(state_ct, 3)], timediff_ct,
+                                          c(state_ct, 3), exact = exact, forecast = forecast))
+  }
+  expect_close(stateprobs(mod)[20:n_ct, 3], rep(1, n_ct - 19))
+  # two absorbing states, both possible at the exact absorption (cause unknown): split by their rates
+  omega2 <- rbind(c(0, 0.6, 0.1, 0.3), c(0.5, 0, 0.4, 0.1))
+  P2 <- cbind(P_ct, 0, 0)
+  P2[n_ct, ] <- c(0, 0, 1, 1)
+  exact <- seq_len(n_ct) == n_ct
+  Q <- ref_Q(omega2, dm_ct, tmax_ct)
+  probs <- stateprobs(ct_model(allprobs = P2, omega = omega2, delta = c(0.6, 0.4), exact = exact))
+  expect_close(probs, ref_stateprobs_ct(fresh_ct(c(0.6, 0.4), m_ct, 2), Q, P2[, c(state_ct, 3, 4)], timediff_ct,
+                                        c(state_ct, 3, 4), exact = exact))
+  # one delta per track
+  delta <- rbind(c(0.9, 0.1), c(0.1, 0.9))
+  Q <- ref_Q(omega_ct, dm_ct, tmax_ct)
+  probs <- stateprobs(ct_model(trackID = ID, delta = delta))
+  expect_close(probs, ref_stateprobs_ct(rbind(fresh_ct(delta[1, ], m_ct), fresh_ct(delta[2, ], m_ct)), Q, P_ct[, state_ct],
+                                        timediff_ct, state_ct, ID))
+})
+
 test_that("forward_cthsmm: functions that do not support continuous-time HSMMs yet stop clearly", {
   mod <- ct_model()
   expect_error(viterbi(mod), "not available yet for continuous-time HSMMs")
-  expect_error(stateprobs(mod), "not available yet for continuous-time HSMMs")
-  expect_error(suppressMessages(pseudo_res(mod)), "not available yet for continuous-time HSMMs") # after recording allprobs
   expect_error(simulate(mod), "not available for continuous-time HSMMs")
   # record mode of pseudo_res(mod): allprobs is stored (not on the log scale) instead of computing the likelihood
   env <- LaMa:::.lama_env
@@ -272,7 +308,7 @@ test_that("forward_cthsmm: functions that do not support continuous-time HSMMs y
   expect_equal(env$record[[1]], P_ct)
 })
 
-test_that("forward_cthsmm: statedens() streams are reported and cleared", {
+test_that("forward_cthsmm: statedens() streams, pseudo-residuals and plots", {
   set.seed(1)
   x <- rnorm(n_ct)
   nll <- function(par) {
@@ -282,6 +318,12 @@ test_that("forward_cthsmm: statedens() streams are reported and cleared", {
   mod <- lama(RTMB::MakeADFun(nll, list(mu = c(0, 1)), silent = TRUE))
   expect_named(mod$streams, "x")
   expect_null(LaMa:::.lama_env$streams)
+  # pseudo-residuals from the model object alone, and the plot of the state-dependent densities
+  expect_equal(pseudo_res(mod), pseudo_res(x, "norm", list(mean = c(0, 1), sd = 1), mod = mod))
+  pdf(NULL)
+  cv <- plot(mod, type = "statedens")
+  dev.off()
+  expect_equal(sum(cv$weights), 1)
   expect_error(simulate(mod, random = TRUE), "not available for continuous-time HSMMs")
 })
 

@@ -77,6 +77,44 @@ ref_forward_ct <- function(delta, Q, P, timediff, trackID = rep(1, nrow(P)), exa
   l
 }
 
+# local state probabilities with dense matrices, smoothed or forecast, summed over the phases of each state
+# step into observation t: K_t = exp(Q dt) diag(P_t), or for an exact absorption exp(Q dt) R_t,
+# where R_t moves the mass at rate Q[s, a] into the observed absorbing state a
+ref_stateprobs_ct <- function(delta, Q, P, timediff, state, trackID = rep(1, nrow(P)), exact = rep(FALSE, nrow(P)),
+                              forecast = FALSE) {
+  n <- nrow(P)
+  M <- ncol(Q)
+  delta <- matrix(delta, ncol = M)
+  absorbing <- which(rowSums(abs(Q)) == 0)
+  first <- c(TRUE, trackID[-1] != trackID[-n])
+  K <- lapply(1:n, function(t) {
+    if(first[t]) return(NULL)
+    G <- as.matrix(Matrix::expm(Q * timediff[t]))
+    if(!exact[t]) return(G %*% diag(P[t, ]))
+    R <- matrix(0, M, M)
+    R[, absorbing] <- Q[, absorbing] %*% diag(P[t, absorbing], length(absorbing))
+    G %*% R
+  })
+  alpha <- beta <- predicted <- matrix(1, n, M)
+  for(t in 1:n) {
+    if(first[t]) {
+      predicted[t, ] <- delta[min(match(trackID[t], unique(trackID)), nrow(delta)), ]
+      alpha[t, ] <- predicted[t, ] * P[t, ]
+    } else {
+      predicted[t, ] <- alpha[t - 1, ] %*% as.matrix(Matrix::expm(Q * timediff[t]))
+      alpha[t, ] <- alpha[t - 1, ] %*% K[[t]]
+    }
+    alpha[t, ] <- alpha[t, ] / sum(alpha[t, ])
+  }
+  for(t in rev(seq_len(n - 1))) {
+    if(!first[t + 1]) beta[t, ] <- K[[t + 1]] %*% beta[t + 1, ]
+    beta[t, ] <- beta[t, ] / sum(beta[t, ])
+  }
+  p <- if(forecast) predicted else alpha * beta
+  p <- t(rowsum(t(p), state))
+  unname(p / rowSums(p))
+}
+
 # ---- small test data: 2 states with Weibull dwell times, 30 irregular observations ----
 
 shape_ct <- c(1.5, 0.8)

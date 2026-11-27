@@ -8,7 +8,7 @@ prepare_decoding <- function(delta, Gamma, allprobs, trackID = NULL, tod = NULL,
   if(!is.null(mod)){
     # HSMMs from forward_hsmm() report dm and omega instead of Gamma
     if(!is.null(mod$dm) && !is.null(mod$Ni)) {
-      if(!is.null(mod$tmax)) stop("Decoding is not available yet for continuous-time HSMMs.")
+      if(!is.null(mod$tmax)) return(cthsmm_decoding_input(mod)) # continuous time, from forward_cthsmm()
       return(hsmm_decoding_input(mod))
     }
     for(x in c("delta", "Gamma", "allprobs")) {
@@ -26,12 +26,14 @@ prepare_decoding <- function(delta, Gamma, allprobs, trackID = NULL, tod = NULL,
 
 # Viterbi algorithm in C++ on the output of prepare_decoding()
 run_viterbi <- function(inp){
+  if(isTRUE(inp$cthsmm)) stop("Viterbi decoding is not available yet for continuous-time HSMMs, please use stateprobs().")
   if(isTRUE(inp$hsmm)) return(viterbi_hsmm(inp))
   as.integer(viterbi_cpp(inp$allprobs, inp$delta, inp$Gamma, inp$gidx - 1L, inp$start - 1L))
 }
 
 # local state probabilities in C++ on the output of prepare_decoding()
 run_stateprobs <- function(inp, forecast = FALSE){
+  if(isTRUE(inp$cthsmm)) return(stateprobs_cthsmm(inp, forecast))
   if(isTRUE(inp$hsmm)) return(stateprobs_hsmm(inp, forecast))
   probs <- stateprobs_cpp(inp$allprobs, inp$delta, inp$Gamma, inp$gidx - 1L, inp$start - 1L, forecast)
   probs <- probs / rowSums(probs) # normalise rows
@@ -251,7 +253,8 @@ viterbi_p = function(delta, Gamma, allprobs, tod, trackID = NULL,
 #' For hidden semi-Markov models fitted with \code{\link{forward_hsmm}}, pass the model object as \code{mod}.
 #' The probabilities of the N states are then computed on the approximating Markov chain, without building its
 #' transition matrices, and summed over the states of each aggregate. Observations before \code{first_obs} are not used
-#' and get \code{NA}.
+#' and get \code{NA}. For continuous-time HSMMs from \code{\link{forward_cthsmm}}, the probabilities are computed on the approximating
+#' chain with its matrix exponentials, and include the absorbing states.
 #'
 #' @return matrix of conditional state probabilities of dimension \code{c(nObs, nStates)}
 #' @export

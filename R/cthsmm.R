@@ -1,0 +1,164 @@
+# Internal functions for continuous-time HSMMs, approximated by Markov chains in continuous time
+#
+# - nTrans transient states, state i is represented by the m_i phases of a Coxian phase type, see coxian_ph()
+# - nAbs absorbing states (e.g. death), one state of the chain each
+# - M = sum(m) + nAbs states of the chain: the phases of the transient states, then the absorbing states
+# - allprobs has one column per transient and absorbing state
+
+
+# Preparation of the forward algorithm -------------------------------------
+
+# Brings all inputs into the form of the forward algorithm, like prepare_hsmm() in discrete time
+# - timediff: length nObs - 1, or nObs (then the first entry of each track is not used)
+# - delta: NULL or "stationary", or initial distribution of the transient (and absorbing) states,
+#   with nTracks rows if needed
+# Returns a list with
+# - Q: generator of the chain (sparse, M x M), Qabs: its columns of the absorbing states (M x nAbs)
+# - delta: initial distribution of the M states (nTracks x M)
+# - state: column of allprobs for each of the M states, absorbing: columns of allprobs of the absorbing states,
+#   absorbing_M: the absorbing states among the M
+# - timediff[t]: time since observation t - 1 (not used at the first observation of a track)
+# - exact[t]: absorption observed exactly at observation t
+# - allprobs, shift, start, end, trackID: as in prepare_forward()
+prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, delta = NULL,
+                           exact = NULL, logspace = FALSE, eps = 1e-10){
+  "c" <- ADoverload("c")
+
+  if(!is.matrix(allprobs)) stop("allprobs needs to be a matrix of dimension c(nObs, nStates + nAbs).")
+  nObs <- nrow(allprobs)
+  N <- ncol(allprobs)
+  nTrans <- length(dm)
+  nAbs <- N - nTrans
+  tracks <- prepare_tracks(trackID, nObs)
+
+  ## dwell times and conditional transition probabilities
+  if(!is.list(dm) || nAbs < 0) {
+    stop("dm must be a list with one dwell-time distribution for each transient state, ",
+         "and allprobs needs one column for each transient and absorbing state.")
+  }
+  if(!is.matrix(omega) || ncol(omega) != N || !nrow(omega) %in% c(nTrans, N)) {
+    stop("omega must have dimension c(nStates, nStates + nAbs), matching dm and allprobs.")
+  }
+  omega <- omega[seq_len(nTrans), , drop = FALSE] # rows of the absorbing states are not used
+  check_omega(omega[, seq_len(nTrans), drop = FALSE])
+  if(!length(tmax) %in% c(1, nTrans)) stop("tmax must have length 1 or nStates.")
+
+  ## time differences
+  if(length(timediff) == nObs - 1) timediff <- c(NA, timediff)
+  if(length(timediff) != nObs) {
+    stop("timediff must have length nObs - 1, or nObs (then the first entry of each track is not used).")
+  }
+  inside <- !seq_len(nObs) %in% tracks$start # not the first observation of a track
+  if(!inherits(timediff, "advector") && (anyNA(timediff[inside]) || any(timediff[inside] < 0))) {
+    stop("timediff must be non-negative and not NA within tracks.")
+  }
+
+  ## exactly observed absorptions
+  absorbing <- nTrans + seq_len(nAbs)
+  if(is.null(exact)) exact <- rep(FALSE, nObs)
+  if(length(exact) != nObs) stop("exact needs to have length nObs.")
+  exact <- exact & inside # the first observation of a track has no time since the last one
+  if(any(exact) && nAbs == 0) stop("exact = TRUE needs absorbing states.")
+
+  ## generator of the chain and initial distribution
+  m <- vapply(dm, length, 1L)
+  Q <- generator_cthsmm(omega, dm, tmax, eps = eps)
+  absorbing_M <- sum(m) + seq_len(nAbs)
+  Qabs <- as.matrix(Q[, absorbing_M, drop = FALSE])
+  delta <- cthsmm_delta(delta, Q, m, nAbs, tracks$nTracks)
+
+  scaled <- scale_allprobs(allprobs, logspace)
+  # an exact absorption needs an observed absorbing state in that row (only checkable without AD)
+  if(any(exact) && !ad_context() && any(rowSums(scaled$allprobs[exact, absorbing, drop = FALSE]) == 0)) {
+    stop("exact = TRUE needs an observed absorbing state in that row (allprobs equal to 1 in its column).")
+  }
+  list(Q = Q, Qabs = Qabs, delta = delta,
+       state = c(rep(seq_len(nTrans), m), absorbing), absorbing = absorbing, absorbing_M = absorbing_M,
+       timediff = timediff, exact = exact,
+       allprobs = scaled$allprobs, shift = scaled$shift,
+       start = tracks$start, end = tracks$end, trackID = tracks$trackID)
+}
+
+# Initial distribution of the M states (nTracks x M): stationary distribution of the chain,
+# or fresh stays, i.e. all mass in the first phase of each transient state (and in the absorbing states)
+cthsmm_delta <- function(delta, Q, m, nAbs, nTracks){
+  "[<-" <- ADoverload("[<-")
+  nTrans <- length(m)
+  M <- nrow(Q)
+  if(is.null(delta) || identical(delta, "stationary")) {
+    # with absorbing states, all mass ends up in them
+    if(nAbs > 0) stop("delta needs to be provided if there are absorbing states.")
+    return(matrix(stationary_ct(Q), nTracks, M, byrow = TRUE))
+  }
+  if(is.character(delta)) stop("delta must be numeric or \"stationary\".")
+  delta <- as.matrix(delta)
+  if(!ncol(delta) %in% c(nTrans, nTrans + nAbs)) delta <- t(delta)
+  if(!ncol(delta) %in% c(nTrans, nTrans + nAbs) || !nrow(delta) %in% c(1, nTracks)) {
+    stop("delta must be a vector of length nStates (or nStates + nAbs), or a matrix with one row per track.")
+  }
+  if(nrow(delta) == 1) delta <- delta[rep(1, nTracks), , drop = FALSE]
+  first <- c(cumsum(c(1, m))[seq_len(nTrans)], sum(m) + seq_len(nAbs)) # first phase of each state
+  delta_M <- matrix(0, nTracks, M)
+  delta_M[, first[seq_len(ncol(delta))]] <- delta
+  delta_M
+}
+
+
+# Forward algorithm --------------------------------------------------------
+
+# Runs the forward algorithm on the output of prepare_cthsmm(), as run_forward_hsmm() in discrete time
+run_forward_cthsmm <- function(inp, tol = 1e-10){
+  # value check, only possible without AD
+  if(!ad_context() && anyNA(inp$allprobs)) {
+    stop("allprobs contains NA values. For missing observations, keep the rows of allprobs at 1, ",
+         "e.g. by only filling allprobs[ind, ] with ind = which(!is.na(x)).")
+  }
+  if(!ad_context() && any(inp$allprobs < 0)) {
+    stop("allprobs contains negative values. For log-densities, use logspace = TRUE.")
+  }
+  l <- forward_cthsmm_ad(inp, tol)
+  # add back the row maxima of allprobs, if logspace (else shift is zero)
+  as.numeric(l + sum(inp$shift))
+}
+
+# forward algorithm in R, taped by RTMB for automatic differentiation
+# between observations, phi exp(Q dt) is computed by expAv() without the matrix exponential
+forward_cthsmm_ad <- function(inp, tol = 1e-10){
+  "[<-" <- ADoverload("[<-")
+  allprobs <- inp$allprobs
+  state <- inp$state # column of allprobs of each of the M states
+  M <- ncol(inp$delta)
+
+  # exactly observed absorption: density of entering the observed absorbing state(s),
+  # afterwards the chain is in that absorbing state
+  # foo: distribution at the time of the observation, probs_abs: allprobs of the absorbing states (1 x nAbs)
+  absorb_exactly <- function(foo, probs_abs) {
+    enter <- (foo %*% inp$Qabs) * probs_abs
+    absorbed <- matrix(0, 1, M)
+    absorbed[1, inp$absorbing_M] <- enter
+    absorbed
+  }
+
+  l <- 0
+  for(k in seq_along(inp$start)) {
+    ind <- inp$start[k]:inp$end[k] # observations of track k
+
+    foo <- inp$delta[k, , drop = FALSE] * allprobs[ind[1], state, drop = FALSE]
+    sumfoo <- sum(foo)
+    phi <- foo / sumfoo
+    l <- l + log(sumfoo)
+
+    for(t in ind[-1]) {
+      foo <- t(RTMB::expAv(inp$Q * inp$timediff[t], t(phi), transpose = TRUE, tol = tol, trace = FALSE))
+      if(inp$exact[t]) {
+        foo <- absorb_exactly(foo, allprobs[t, inp$absorbing, drop = FALSE])
+      } else {
+        foo <- foo * allprobs[t, state, drop = FALSE]
+      }
+      sumfoo <- sum(foo)
+      phi <- foo / sumfoo
+      l <- l + log(sumfoo)
+    }
+  }
+  l
+}

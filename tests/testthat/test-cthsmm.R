@@ -150,6 +150,55 @@ test_that("forward_cthsmm: exact gradients with AD", {
   expect_close(G$jacobian(p), numeric_grad, tolerance = 1e-5)
 })
 
+test_that("forward_cthsmm: logspace, timediff of length nObs and delta as \"stationary\"", {
+  ref <- forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE)
+  expect_equal(forward_cthsmm(dm_ct, omega_ct, log(P_ct), timediff_ct[-1], tmax_ct, logspace = TRUE, report = FALSE), ref)
+  expect_equal(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct, tmax_ct, report = FALSE), ref)
+  expect_equal(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, delta = "stationary", report = FALSE), ref)
+  # tiny densities: logspace avoids the underflow of the product
+  lp <- log(P_ct) - 800
+  expect_equal(forward_cthsmm(dm_ct, omega_ct, lp, timediff_ct[-1], tmax_ct, logspace = TRUE, report = FALSE),
+               ref - 800 * n_ct)
+  # absorbing states on the log scale, with an exact absorption
+  exact <- c(rep(FALSE, n_ct - 1), TRUE)
+  expect_equal(forward_cthsmm(dm_ct, omega_abs, log(P_abs), timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4),
+                              exact = exact, logspace = TRUE, report = FALSE),
+               forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4),
+                              exact = exact, report = FALSE))
+})
+
+test_that("forward_cthsmm: delta can be estimated", {
+  Q <- ref_Q(omega_ct, dm_ct, tmax_ct)
+  F <- RTMB::MakeTape(function(d) forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, delta = d, report = FALSE),
+                      c(0.3, 0.7))
+  expect_close(F(c(0.3, 0.7)), ref_forward_ct(fresh_ct(c(0.3, 0.7), m_ct), Q, P_ct[, state_ct], timediff_ct))
+})
+
+test_that("forward_cthsmm: checks", {
+  f <- function(dm = dm_ct, omega = omega_ct, allprobs = P_ct, timediff = timediff_ct[-1], tmax = tmax_ct, ...) {
+    forward_cthsmm(dm, omega, allprobs, timediff, tmax, report = FALSE, ...)
+  }
+  expect_error(f(omega = matrix(0.5, 2, 2)), "zeros on the diagonal")
+  expect_error(f(omega = omega_abs), "dimension")
+  expect_error(f(allprobs = P_ct[, 1, drop = FALSE]), "one column for each")
+  expect_error(f(allprobs = P_ct[1, ]), "matrix")
+  expect_error(f(timediff = timediff_ct[-(1:2)]), "length nObs - 1")
+  expect_error(f(timediff = replace(timediff_ct[-1], 5, NA)), "not NA")
+  expect_error(f(timediff = replace(timediff_ct[-1], 5, -1)), "non-negative")
+  expect_error(f(tmax = c(1, 2, 3)), "tmax")
+  expect_error(f(delta = c(0.2, 0.3, 0.5)), "delta")
+  expect_error(f(delta = "fresh"), "stationary")
+  expect_error(f(allprobs = replace(P_ct, 3, NA)), "NA values")
+  expect_error(f(allprobs = replace(P_ct, 3, -1)), "negative")
+  expect_error(f(exact = c(rep(FALSE, n_ct - 1), TRUE)), "needs absorbing states")
+  expect_error(f(exact = TRUE), "length nObs")
+  # NA at the first observation of a track is fine
+  expect_silent(f(timediff = c(NA, timediff_ct[-1])))
+  # exact at the first observation of a track is not used (no time since the last observation)
+  expect_equal(f(omega = omega_abs, allprobs = P_abs, delta = c(0.6, 0.4), exact = c(TRUE, rep(FALSE, n_ct - 1))),
+               f(omega = omega_abs, allprobs = P_abs, delta = c(0.6, 0.4)))
+})
+
 # ---- bugs of the first version ----
 
 test_that("forward_cthsmm: tracks of length one and a single observation", {

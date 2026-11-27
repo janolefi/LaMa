@@ -33,7 +33,9 @@ Besides the overview of \code{print()}, this contains
   \item for hidden semi-Markov models from \code{\link{forward_hsmm}}, in place of the transition probability matrix:
   the conditional transition probabilities \code{omega}, and the stationary distribution and mean dwell times of the
   approximating Markov chain (beyond the aggregate size, the dwell times have a geometric tail),
-  or for a periodic model the stationary distribution averaged over the cycle,
+  or for a periodic model the stationary distribution averaged over the cycle;
+  for continuous-time HSMMs from \code{\link{forward_cthsmm}} likewise, with the mean dwell times of the phase-type
+  distributions and no stationary distribution if there are absorbing states,
   \item the quantities reported by the likelihood function via \code{REPORT()}: numeric vectors of length equal to the number of states
   are shown as one table with a column per state, other small objects separately, and large ones only by name,
   \item log-likelihood, AIC, BIC and the maximum gradient component at the estimate.

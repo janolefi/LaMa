@@ -266,3 +266,31 @@ stateprobs_cthsmm <- function(inp, forecast = FALSE, tol = 1e-10){
   dimnames(probs) <- list(NULL, paste0("S", seq_len(ncol(probs))))
   probs
 }
+
+
+# Summary -------------------------------------------------------------------
+
+# State process of a model object of forward_cthsmm() for summary(), like hsmm_summary() in discrete time:
+# omega, stationary distribution (not with absorbing states, where all mass ends up) and mean dwell times
+# states: names of all states, transient and absorbing
+cthsmm_summary <- function(mod, states){
+  nTrans <- length(mod$dm)
+  tmax <- rep_len(mod$tmax, nTrans)
+  omega <- mod$omega[seq_len(nTrans), , drop = FALSE]
+  dimnames(omega) <- list(states[seq_len(nTrans)], states)
+
+  # mean dwell time of the phase type: alpha (-B)^-1 1, starting in the first phase
+  dwell <- sapply(seq_len(nTrans), function(i) {
+    B <- as.matrix(coxian_ph(mod$dm[[i]], tmax[i], mod$eps)$B)
+    sum(solve(-B)[1, ])
+  })
+  names(dwell) <- states[seq_len(nTrans)]
+
+  out <- list(omega = omega, dwell = dwell)
+  if(length(states) == nTrans) {
+    # stationary distribution of the chain, summed over the phases of each state
+    stationary <- stationary_ct(generator_cthsmm(omega, mod$dm, tmax, eps = mod$eps))
+    out$stationary <- setNames(as.vector(rowsum(as.vector(stationary), rep(seq_len(nTrans), mod$Ni))), states)
+  }
+  out
+}

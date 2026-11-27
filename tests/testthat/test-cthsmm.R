@@ -226,13 +226,42 @@ test_that("forward_cthsmm: model object, reported quantities and number of obser
   expect_equal(mod$timediff, timediff_ct[-1])
   expect_equal(mod$allprobs, P_ct)
   expect_close(logLik(mod), forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE))
-  expect_output(print(summary(mod)), "not shown yet")
+
   # missing observations, absorbing states, tracks
   expect_equal(ct_model(allprobs = replace(P_ct, cbind(5, 1:2), 1))$nobs, n_ct - 1)
   mod <- ct_model(allprobs = P_abs, omega = omega_abs, delta = c(0.6, 0.4), exact = c(rep(FALSE, n_ct - 1), TRUE))
   expect_output(print(mod), "3 states (1 absorbing) (continuous time", fixed = TRUE)
   expect_equal(mod$exact, c(rep(FALSE, n_ct - 1), TRUE))
   expect_equal(ct_model(trackID = rep(1:2, c(12, 18)))$trackID, rep(1:2, c(12, 18)))
+})
+
+test_that("summary() of continuous-time HSMMs: omega, stationary distribution and mean dwell times", {
+  omega3 <- tpm_switch(c(0.3, -0.2, 0.1))
+  m3 <- c(6, 8, 5)
+  tmax3 <- c(tmax_ct, 2)
+  dm3 <- c(dm_ct, list(ref_grid_dm(function(x) pgamma(x, 3, 3), 5, 2)))
+  P3 <- cbind(P_ct, runif(n_ct))
+  nll <- function(par) -forward_cthsmm(dm3, omega3 + 0 * par$x, P3, timediff_ct[-1], tmax3)
+  s <- summary(lama(RTMB::MakeADFun(nll, list(x = 0), silent = TRUE)))
+  expect_close(s$omega, omega3)
+  expect_equal(dimnames(s$omega), list(c("S1", "S2", "S3"), c("S1", "S2", "S3")))
+  # mean dwell times alpha (-B)^-1 1 of the phase types
+  dwell <- sapply(1:3, function(i) sum(solve(-ref_coxian(dm3[[i]], tmax3[i])$B)[1, ]))
+  expect_close(s$dwell, dwell)
+  # stationary distribution of the chain, summed over the phases
+  Q <- ref_Q(omega3, dm3, tmax3)
+  expect_close(s$stationary, rowsum(ref_stationary_ct(Q), rep(1:3, m3)))
+  expect_output(print(s), "Mean dwell times")
+  # two alternating states: long-run shares are proportional to the mean dwell times
+  nll <- function(par) -forward_cthsmm(dm_ct, omega_ct + 0 * par$x, P_ct, timediff_ct[-1], tmax_ct)
+  s <- summary(lama(RTMB::MakeADFun(nll, list(x = 0), silent = TRUE)))
+  expect_close(s$stationary, s$dwell / sum(s$dwell))
+  # absorbing states: no stationary distribution, mean dwell times of the transient states
+  s <- summary(ct_model(allprobs = P_abs, omega = omega_abs, delta = c(0.6, 0.4)))
+  expect_null(s$stationary)
+  expect_equal(names(s$dwell), c("S1", "S2"))
+  expect_equal(dim(s$omega), c(2, 3))
+  expect_output(print(s), "Mean dwell times")
 })
 
 test_that("forward_cthsmm: scores, vcov and TIC", {

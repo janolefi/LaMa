@@ -186,7 +186,9 @@ plot.LaMaModel <- function(x, type = c("residuals", "statedens"), stream = NULL,
 #'   \item for hidden semi-Markov models from \code{\link{forward_hsmm}}, in place of the transition probability matrix:
 #'   the conditional transition probabilities \code{omega}, and the stationary distribution and mean dwell times of the
 #'   approximating Markov chain (beyond the aggregate size, the dwell times have a geometric tail),
-#'   or for a periodic model the stationary distribution averaged over the cycle,
+#'   or for a periodic model the stationary distribution averaged over the cycle;
+#'   for continuous-time HSMMs from \code{\link{forward_cthsmm}} likewise, with the mean dwell times of the phase-type
+#'   distributions and no stationary distribution if there are absorbing states,
 #'   \item the quantities reported by the likelihood function via \code{REPORT()}: numeric vectors of length equal to the number of states
 #'   are shown as one table with a column per state, other small objects separately, and large ones only by name,
 #'   \item log-likelihood, AIC, BIC and the maximum gradient component at the estimate.
@@ -210,7 +212,7 @@ summary.LaMaModel <- function(object, ...) {
   if(!is.null(sp) && sp$N > 10){
     s$note <- paste0("State process not shown for more than 10 states")
   } else if(!is.null(sp) && sp$N > 1 && sp$hsmm && sp$ct){
-    s$note <- "State process of continuous-time HSMMs not shown yet"
+    s <- c(s, cthsmm_summary(object, paste0("S", 1:sp$N)))
   } else if(!is.null(sp) && sp$N > 1 && sp$hsmm){
     s <- c(s, hsmm_summary(object, paste0("S", 1:sp$N)))
   } else if(!is.null(sp) && sp$N > 1){
@@ -282,6 +284,8 @@ print.summary.LaMaModel <- function(x, digits = max(3, getOption("digits") - 3),
   if(!is.null(x$stationary)){
     cat("\nStationary distribution", avg, ":\n", sep = "")
     print(x$stationary, digits = digits)
+  }
+  if(!is.null(x$dwell)){
     cat("\nMean dwell times", avg, ":\n", sep = "")
     print(x$dwell, digits = digits)
   }

@@ -79,6 +79,28 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
        start = tracks$start, end = tracks$end, trackID = tracks$trackID)
 }
 
+# REPORT quantities of the forward algorithm (with these names), as report_hsmm() in discrete time
+# dm, omega, allprobs, timediff, tmax and trackID as passed by the user (allprobs not on the log scale)
+report_cthsmm <- function(inp, dm, omega, allprobs, timediff, tmax, trackID = NULL, eps = 1e-10){
+  delta <- inp$delta # of all M states
+  Ni <- vapply(dm, length, 1L) # numbers of phases
+  type <- "homogeneous"
+  REPORT(delta)
+  REPORT(Ni)
+  REPORT(type)
+  REPORT(dm)
+  REPORT(omega)
+  REPORT(tmax)
+  REPORT(timediff)
+  REPORT(allprobs)
+  REPORT(eps)
+  if(!is.null(trackID)) REPORT(trackID)
+  if(any(inp$exact)) {
+    exact <- inp$exact
+    REPORT(exact)
+  }
+}
+
 # Initial distribution of the M states (nTracks x M): stationary distribution of the chain,
 # or fresh stays, i.e. all mass in the first phase of each transient state (and in the absorbing states)
 cthsmm_delta <- function(delta, Q, m, nAbs, nTracks){
@@ -116,14 +138,19 @@ run_forward_cthsmm <- function(inp, tol = 1e-10){
   if(!ad_context() && any(inp$allprobs < 0)) {
     stop("allprobs contains negative values. For log-densities, use logspace = TRUE.")
   }
-  l <- forward_cthsmm_ad(inp, tol)
+  # weights of the log-likelihood contributions, only set by scores(); w[t] belongs to observation t
+  w <- get_weights(nrow(inp$allprobs))
+  l <- forward_cthsmm_ad(inp, tol, w)
   # add back the row maxima of allprobs, if logspace (else shift is zero)
-  as.numeric(l + sum(inp$shift))
+  shift <- inp$shift
+  if(!is.null(w)) shift <- w * shift
+  as.numeric(l + sum(shift))
 }
 
 # forward algorithm in R, taped by RTMB for automatic differentiation
 # between observations, phi exp(Q dt) is computed by expAv() without the matrix exponential
-forward_cthsmm_ad <- function(inp, tol = 1e-10){
+# w: optional weights of the log-likelihood contributions (see run_forward_cthsmm())
+forward_cthsmm_ad <- function(inp, tol = 1e-10, w = NULL){
   "[<-" <- ADoverload("[<-")
   allprobs <- inp$allprobs
   state <- inp$state # column of allprobs of each of the M states
@@ -139,6 +166,9 @@ forward_cthsmm_ad <- function(inp, tol = 1e-10){
     absorbed
   }
 
+  # log-likelihood contribution of observation t, weighted if w is given
+  lc <- function(sumfoo, t) if(is.null(w)) log(sumfoo) else w[t] * log(sumfoo)
+
   l <- 0
   for(k in seq_along(inp$start)) {
     ind <- inp$start[k]:inp$end[k] # observations of track k
@@ -146,7 +176,7 @@ forward_cthsmm_ad <- function(inp, tol = 1e-10){
     foo <- inp$delta[k, , drop = FALSE] * allprobs[ind[1], state, drop = FALSE]
     sumfoo <- sum(foo)
     phi <- foo / sumfoo
-    l <- l + log(sumfoo)
+    l <- l + lc(sumfoo, ind[1])
 
     for(t in ind[-1]) {
       foo <- t(RTMB::expAv(inp$Q * inp$timediff[t], t(phi), transpose = TRUE, tol = tol, trace = FALSE))
@@ -157,7 +187,7 @@ forward_cthsmm_ad <- function(inp, tol = 1e-10){
       }
       sumfoo <- sum(foo)
       phi <- foo / sumfoo
-      l <- l + log(sumfoo)
+      l <- l + lc(sumfoo, t)
     }
   }
   l

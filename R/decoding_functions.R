@@ -7,7 +7,10 @@ prepare_decoding <- function(delta, Gamma, allprobs, trackID = NULL, tod = NULL,
   if(is.null(mod) && is.list(delta)) mod <- delta
   if(!is.null(mod)){
     # HSMMs from forward_hsmm() report dm and omega instead of Gamma
-    if(!is.null(mod$dm) && !is.null(mod$Ni)) return(hsmm_decoding_input(mod))
+    if(!is.null(mod$dm) && !is.null(mod$Ni)) {
+      if(!is.null(mod$tmax)) stop("Decoding is not available yet for continuous-time HSMMs.")
+      return(hsmm_decoding_input(mod))
+    }
     for(x in c("delta", "Gamma", "allprobs")) {
       if(is.null(mod[[x]])) stop("Model object contains no ", x, ".")
     }

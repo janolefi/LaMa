@@ -190,7 +190,9 @@ simulate.LaMaModel <- function(object, nsim = 1, seed = NULL, rdens = NULL, rand
   }
 
   # HSMMs: the dwell times beyond the aggregate sizes are not known
-  if(isTRUE(state_process(object)$hsmm)) dwell_tail_message(object$dm, object$Ni)
+  sp <- state_process(object)
+  if(isTRUE(sp$hsmm && sp$ct)) stop("Simulation is not available for continuous-time HSMMs.")
+  if(isTRUE(sp$hsmm)) dwell_tail_message(object$dm, object$Ni)
 
   # one simulation: list of the states and the data streams
   if(random) {

@@ -199,6 +199,92 @@ test_that("forward_cthsmm: checks", {
                f(omega = omega_abs, allprobs = P_abs, delta = c(0.6, 0.4)))
 })
 
+# ---- model objects ----
+
+# model object with Weibull shapes as parameters, other arguments for forward_cthsmm()
+ct_model <- function(allprobs = P_ct, omega = omega_ct, ...) {
+  nll <- function(par) {
+    "c" <- RTMB::ADoverload("c")
+    dm <- lapply(1:2, function(i) {
+      delta <- tmax_ct[i] / (m_ct[i] - 1)
+      diff(c(0, RTMB::pweibull(1:m_ct[i] * delta, exp(par$log_shape[i]), scale_ct[i])))
+    })
+    -forward_cthsmm(dm, omega, allprobs, timediff_ct[-1], tmax_ct, ...)
+  }
+  lama(RTMB::MakeADFun(nll, list(log_shape = log(shape_ct)), silent = TRUE))
+}
+
+test_that("forward_cthsmm: model object, reported quantities and number of observations", {
+  mod <- ct_model()
+  expect_output(print(mod), "Latent semi-Markov model with 2 states (continuous time, homogeneous)", fixed = TRUE)
+  expect_equal(mod$nobs, n_ct)
+  expect_equal(dim(mod$delta), c(1, sum(m_ct)))
+  expect_equal(mod$Ni, m_ct)
+  expect_close(mod$dm[[1]], dm_ct[[1]])
+  expect_equal(mod$omega, omega_ct)
+  expect_equal(mod$tmax, tmax_ct)
+  expect_equal(mod$timediff, timediff_ct[-1])
+  expect_equal(mod$allprobs, P_ct)
+  expect_close(logLik(mod), forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE))
+  expect_output(print(summary(mod)), "not shown yet")
+  # missing observations, absorbing states, tracks
+  expect_equal(ct_model(allprobs = replace(P_ct, cbind(5, 1:2), 1))$nobs, n_ct - 1)
+  mod <- ct_model(allprobs = P_abs, omega = omega_abs, delta = c(0.6, 0.4), exact = c(rep(FALSE, n_ct - 1), TRUE))
+  expect_output(print(mod), "3 states (1 absorbing) (continuous time", fixed = TRUE)
+  expect_equal(mod$exact, c(rep(FALSE, n_ct - 1), TRUE))
+  expect_equal(ct_model(trackID = rep(1:2, c(12, 18)))$trackID, rep(1:2, c(12, 18)))
+})
+
+test_that("forward_cthsmm: scores, vcov and TIC", {
+  ID <- rep(1:2, c(12, 18))
+  mod <- ct_model(trackID = ID)
+  U <- scores(mod)
+  expect_equal(nrow(U), n_ct)
+  expect_close(colSums(U), -mod$obj$gr(coef(mod)), tolerance = 1e-8)
+  # scores of single observations: derivatives of log p(x_t | x_1, ..., x_t-1), by central differences
+  contrib <- function(log_shape) {
+    dm <- lapply(1:2, function(i) ref_grid_dm(function(x) pweibull(x, exp(log_shape[i]), scale_ct[i]), m_ct[i], tmax_ct[i]))
+    Q <- ref_Q(omega_ct, dm, tmax_ct)
+    llk <- sapply(1:n_ct, function(t) ref_forward_ct(ref_stationary_ct(Q), Q, P_ct[1:t, state_ct, drop = FALSE], timediff_ct, ID[1:t]))
+    diff(c(0, llk))
+  }
+  p <- log(shape_ct)
+  for(j in 1:2) {
+    e <- replace(0 * p, j, 1e-4)
+    expect_close(U[, j], (contrib(p + e) - contrib(p - e)) / 2e-4, tolerance = 1e-4)
+  }
+  expect_true(all(is.finite(vcov(mod, type = "sandwich"))))
+  expect_true(all(is.finite(suppressWarnings(vcov(mod, type = "cluster")))))
+  expect_true(is.finite(TIC(mod)))
+})
+
+test_that("forward_cthsmm: functions that do not support continuous-time HSMMs yet stop clearly", {
+  mod <- ct_model()
+  expect_error(viterbi(mod), "not available yet for continuous-time HSMMs")
+  expect_error(stateprobs(mod), "not available yet for continuous-time HSMMs")
+  expect_error(suppressMessages(pseudo_res(mod)), "not available yet for continuous-time HSMMs") # after recording allprobs
+  expect_error(simulate(mod), "not available for continuous-time HSMMs")
+  # record mode of pseudo_res(mod): allprobs is stored (not on the log scale) instead of computing the likelihood
+  env <- LaMa:::.lama_env
+  env$record <- list()
+  on.exit(env$record <- NULL)
+  expect_equal(forward_cthsmm(dm_ct, omega_ct, log(P_ct), timediff_ct[-1], tmax_ct, logspace = TRUE), 0)
+  expect_equal(env$record[[1]], P_ct)
+})
+
+test_that("forward_cthsmm: statedens() streams are reported and cleared", {
+  set.seed(1)
+  x <- rnorm(n_ct)
+  nll <- function(par) {
+    allprobs <- statedens(x, dnorm, par$mu, 1)
+    -forward_cthsmm(dm_ct, omega_ct, allprobs, timediff_ct[-1], tmax_ct)
+  }
+  mod <- lama(RTMB::MakeADFun(nll, list(mu = c(0, 1)), silent = TRUE))
+  expect_named(mod$streams, "x")
+  expect_null(LaMa:::.lama_env$streams)
+  expect_error(simulate(mod, random = TRUE), "not available for continuous-time HSMMs")
+})
+
 # ---- bugs of the first version ----
 
 test_that("forward_cthsmm: tracks of length one and a single observation", {

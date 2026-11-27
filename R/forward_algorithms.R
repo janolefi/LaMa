@@ -835,7 +835,7 @@ forward_hsmm <- function(dm, omega, allprobs,
 #' By default, the stationary distribution of the approximating continuous-time Markov chain is computed. With absorbing states, all probability ends up in the absorbing states, so \code{delta} has to be provided.
 #' @param exact optional logical vector of length \code{nObs}, indicating the observations where the time of entering an absorbing state is observed exactly (e.g. the time of death). The likelihood contribution of such an observation is then the density of entering the absorbing state at that time, not the probability of being in it. The absorbing state is the one with \code{allprobs} equal to 1 in that row. Defaults to \code{NULL}, where an absorbing state is treated as observed at the time of the observation (interval-censored).
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
-#' @param report logical, indicating whether initial distribution, approximating generator matrix and \code{allprobs} matrix should be reported from the fitted model. Defaults to \code{TRUE}.
+#' @param report logical, indicating whether the initial distribution \code{delta} of the approximating chain, \code{dm}, \code{omega}, \code{allprobs} and the other inputs should be reported from the fitted model. Defaults to \code{TRUE}.
 #' @param tol tolerance of the matrix exponential applied to the forward variable. Usually, this should not be changed.
 #' @param logspace logical, indicating whether \code{allprobs} contains log-probabilities (with \code{log(0)} for absorbing states that are not observed). Defaults to \code{FALSE}.
 #'
@@ -849,18 +849,15 @@ forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
                           trackID = NULL, delta = NULL, exact = NULL, eps = 1e-10, report = TRUE, tol = 1e-10,
                           logspace = FALSE){
   
-  force(allprobs) 
-  .lama_env$streams <- NULL
+  force(allprobs) # statedens() may be called in the argument, so evaluate it before reading the streams
+  streams <- take_streams()
+  if(simulating(streams)) stop("Simulation is not available for continuous-time HSMMs.")
+  if(record_allprobs(allprobs, logspace)) return(0) # pseudo_res(mod)
   
   inp <- prepare_cthsmm(dm, omega, allprobs, timediff, tmax, trackID, delta, exact, logspace, eps)
   if(report) {
-    Delta <- inp$delta # initial distribution of the M states
-    Q <- inp$Q
-    if(logspace) allprobs <- exp(allprobs)
-    REPORT(Delta)
-    REPORT(Q)
-    REPORT(allprobs)
-    if(!is.null(trackID)) REPORT(trackID)
+    if(!is.null(streams)) REPORT(streams)
+    report_cthsmm(inp, dm, omega, if(logspace) exp(allprobs) else allprobs, timediff, tmax, trackID, eps)
   }
   
   run_forward_cthsmm(inp, tol)

@@ -26,15 +26,17 @@ state_process <- function(x){
   N <- ncol(x$allprobs)
   if(is.null(N)) return(NULL)
   nTracks <- if(is.null(x$trackID)) 1 else length(unique(x$trackID))
-  ct <- is_generator(x$Q, N)
+  hsmm <- !is.null(x[["dm"]]) && !is.null(x[["Ni"]])
+  # continuous time: a generator Q was reported, or an HSMM from forward_cthsmm() (which reports tmax)
+  ct <- is_generator(x$Q, N) || (hsmm && !is.null(x[["tmax"]]))
+  nAbs <- if(hsmm) N - length(x$dm) else 0 # absorbing states of forward_cthsmm()
   type <- x$type
-  if(ct){ # Gamma holds exp(Q dt) for all time differences, so the type comes from Q
+  if(ct && !hsmm){ # Gamma holds exp(Q dt) for all time differences, so the type comes from Q
     dQ <- dim(x$Q)
     type <- if(length(dQ) == 2 || dQ[3] == 1) "homogeneous" else
       if(dQ[3] == nTracks) "track-specific" else "inhomogeneous"
   }
-  hsmm <- !is.null(x[["dm"]]) && !is.null(x[["Ni"]])
-  list(N = N, nTracks = nTracks, ct = ct, hsmm = hsmm, type = type)
+  list(N = N, nTracks = nTracks, ct = ct, hsmm = hsmm, nAbs = nAbs, type = type)
 }
 
 # First lines of print() and summary(): state process, observations and parameters
@@ -44,6 +46,7 @@ model_header <- function(x){
   if(!is.null(sp)){
     if(sp$hsmm) line1 <- "Latent semi-Markov model"
     line1 <- paste0(line1, " with ", sp$N, if(sp$N == 1) " state" else " states",
+                    if(sp$nAbs > 0) paste0(" (", sp$nAbs, " absorbing)"),
                     " (", if(sp$ct) "continuous" else "discrete", " time",
                     if(!is.null(sp$type)) paste0(", ", sp$type), ")")
   }
@@ -206,6 +209,8 @@ summary.LaMaModel <- function(object, ...) {
   ### state process: matrix, stationary distribution and dwell times, only for few states
   if(!is.null(sp) && sp$N > 10){
     s$note <- paste0("State process not shown for more than 10 states")
+  } else if(!is.null(sp) && sp$N > 1 && sp$hsmm && sp$ct){
+    s$note <- "State process of continuous-time HSMMs not shown yet"
   } else if(!is.null(sp) && sp$N > 1 && sp$hsmm){
     s <- c(s, hsmm_summary(object, paste0("S", 1:sp$N)))
   } else if(!is.null(sp) && sp$N > 1){
@@ -232,7 +237,7 @@ summary.LaMaModel <- function(object, ...) {
   
   ### quantities reported by the likelihood function
   internal <- c("delta", "Gamma", "allprobs", "trackID", "type", "tod", "streams",
-                "dm", "omega", "Ni", "first_obs", "eps", "omega_out", "delta_sparse", "Gamma_sparse", "Delta_sparse", "tpm_formula", if(isTRUE(sp$ct)) "Q")
+                "dm", "omega", "Ni", "first_obs", "eps", "omega_out", "tmax", "timediff", "exact", "delta_sparse", "Gamma_sparse", "Delta_sparse", "tpm_formula", if(isTRUE(sp$ct)) "Q")
   reported <- object[setdiff(names(object), c(model_fields(object), internal))]
   
   # vectors with one entry per state form one table

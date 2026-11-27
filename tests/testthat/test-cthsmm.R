@@ -102,6 +102,16 @@ test_that("forward_cthsmm: absorbing state observed at a time or exactly", {
   expect_close(forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4, 0), report = FALSE),
                ref_forward_ct(delta, Q, P, timediff_ct))
   expect_error(forward_cthsmm(dm_ct, omega_abs, P_abs, timediff_ct[-1], tmax_ct, report = FALSE), "delta needs to be provided")
+  # two absorbing states (e.g. two causes of death), only the second one observed
+  omega2 <- rbind(c(0, 0.6, 0.1, 0.3), c(0.5, 0, 0.4, 0.1))
+  Q <- ref_Q(omega2, dm_ct, tmax_ct)
+  P2 <- cbind(P_ct, 0, 0)
+  P2[n_ct, ] <- c(0, 0, 0, 1)
+  delta <- fresh_ct(c(0.6, 0.4), m_ct, nAbs = 2)
+  for(exact in list(rep(FALSE, n_ct), c(rep(FALSE, n_ct - 1), TRUE))) {
+    expect_close(forward_cthsmm(dm_ct, omega2, P2, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4), exact = exact, report = FALSE),
+                 ref_forward_ct(delta, Q, P2[, c(state_ct, 3, 4)], timediff_ct, exact = exact))
+  }
 })
 
 test_that("forward_cthsmm: exact gradients with AD", {
@@ -121,12 +131,28 @@ test_that("forward_cthsmm: exact gradients with AD", {
     (f(p + e) - f(p - e)) / 2e-5
   })
   expect_close(F$jacobian(p), numeric_grad, tolerance = 1e-5)
+  # with an exactly observed absorption, also followed by another row of the same track
+  exact <- c(rep(FALSE, n_ct - 1), TRUE, FALSE)
+  P <- rbind(P_abs, c(0, 0, 1))
+  g <- function(par) {
+    "c" <- RTMB::ADoverload("c")
+    lambda <- exp(par)
+    dm <- lapply(1:2, function(i) diff(c(0, RTMB::pexp(1:m_ct[i] * tmax_ct[i] / (m_ct[i] - 1), lambda[i]))))
+    forward_cthsmm(dm, omega_abs, P, c(timediff_ct[-1], 1), tmax_ct, delta = c(0.6, 0.4), exact = exact, report = FALSE)
+  }
+  p <- log(c(0.5, 0.3))
+  G <- RTMB::MakeTape(g, p)
+  expect_close(G(p), g(p))
+  numeric_grad <- sapply(seq_along(p), function(j) {
+    e <- replace(0 * p, j, 1e-5)
+    (g(p + e) - g(p - e)) / 2e-5
+  })
+  expect_close(G$jacobian(p), numeric_grad, tolerance = 1e-5)
 })
 
-# ---- known bugs, run with LAMA_KNOWN_BUGS=true ----
+# ---- bugs of the first version ----
 
 test_that("forward_cthsmm: tracks of length one and a single observation", {
-  skip_known_bug("loops 2:n run backwards for one observation")
   Q <- ref_Q(omega_ct, dm_ct, tmax_ct)
   P <- P_ct[, state_ct]
   ID <- rep(1:2, c(1, 29))
@@ -137,13 +163,11 @@ test_that("forward_cthsmm: tracks of length one and a single observation", {
 })
 
 test_that("forward_cthsmm: observations of a track must be consecutive", {
-  skip_known_bug("tracks that are not consecutive are joined silently")
   expect_error(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct, tmax_ct, trackID = rep(c(1, 2, 1), each = 10),
                               report = FALSE), "consecutive")
 })
 
 test_that("forward_cthsmm: the chain stays in the absorbing state after an exact absorption", {
-  skip_known_bug("after an exact absorption the forward variable stays on the transient phases")
   Q <- ref_Q(omega_abs, dm_ct, tmax_ct)
   P <- rbind(P_abs, c(0, 0, 1))[, c(state_ct, 3)] # absorbing state observed once more
   delta <- fresh_ct(c(0.6, 0.4), m_ct, nAbs = 1)
@@ -156,7 +180,6 @@ test_that("forward_cthsmm: the chain stays in the absorbing state after an exact
 })
 
 test_that("forward_cthsmm: exact needs the absorbing state to be observed", {
-  skip_known_bug("exact on a row without an observed absorbing state gives -Inf")
   P <- P_abs
   P[n_ct, ] <- c(0.5, 0.5, 0)
   expect_error(forward_cthsmm(dm_ct, omega_abs, P, timediff_ct[-1], tmax_ct, delta = c(0.6, 0.4),

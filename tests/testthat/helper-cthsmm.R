@@ -77,10 +77,6 @@ ref_forward_ct <- function(delta, Q, P, timediff, trackID = rep(1, nrow(P)), exa
   l
 }
 
-skip_known_bug <- function(bug) {
-  skip_if(Sys.getenv("LAMA_KNOWN_BUGS") != "true", paste("known bug:", bug))
-}
-
 # ---- small test data: 2 states with Weibull dwell times, 30 irregular observations ----
 
 shape_ct <- c(1.5, 0.8)

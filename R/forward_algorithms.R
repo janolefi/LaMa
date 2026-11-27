@@ -876,12 +876,29 @@ forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
 
   if(is.null(exact)) exact = rep(FALSE, nrow(allprobs))
   if(length(exact) != nrow(allprobs)) stop("exact needs to have length nObs.")
+  # an exact absorption needs an observed absorbing state in that row (only checkable without AD)
+  if(any(exact[-1])) {
+    if(nAbs == 0) stop("exact = TRUE needs absorbing states.")
+    if(!ad_context() && any(rowSums(allprobs[exact, absStates, drop = FALSE]) == 0)) {
+      stop("exact = TRUE needs an observed absorbing state in that row (allprobs equal to 1 in its column).")
+    }
+  }
 
   # Remove absorbing rows of omega, if provided
   omega_trans = omega[seq_len(nTrans), , drop = FALSE]
   # Generator can take non-square omega but outputs a square Q with the absorbing 0 rows.
   Q = generator_cthsmm(omega_trans, dm, tmax, eps = eps) 
   if(nAbs > 0) Qabs = as.matrix(Q[, absCols, drop = FALSE]) # just the columns of the absorbing states
+
+  # exactly observed absorption: density of entering the observed absorbing state(s),
+  # afterwards the chain is in that absorbing state
+  # foo: distribution at the time of the observation, probs_abs: allprobs of the absorbing states (1 x nAbs)
+  absorb_exactly = function(foo, probs_abs) {
+    enter = (foo %*% Qabs) * probs_abs
+    absorbed = matrix(0, 1, M)
+    absorbed[1, absCols] = enter
+    absorbed
+  }
 
   if(is.null(trackID)) {
     if(length(timediff) != nrow(allprobs) - 1) stop("timediff needs to have length nObs - 1.")
@@ -909,16 +926,15 @@ forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
     phi = foo / sumfoo
     l = log(sumfoo)
 
-    for(t in 2:nrow(allprobs)) {
+    for(t in seq_len(nrow(allprobs))[-1]) {
       foo = t(RTMB::expAv(Q * timediff[t-1], t(phi), transpose = TRUE, tol = tol, trace = FALSE))
       if(exact[t]) {
         # Likelihood contribution for exactly observed absorption
-        multiplier = t(Qabs %*% allprobs[t, absStates])
+        foo = absorb_exactly(foo, allprobs[t, absStates, drop = FALSE])
       } else {
         # Standard likelihood contribution (observations and censoring)
-        multiplier = allprobs[t, stateInds, drop = FALSE]
+        foo = foo * allprobs[t, stateInds, drop = FALSE]
       }
-      foo = foo * multiplier
       sumfoo = rowSums(foo)
       phi = foo / sumfoo
       l = l + log(sumfoo)
@@ -927,6 +943,7 @@ forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
   } else if(!is.null(trackID)) {
     if(length(timediff) != nrow(allprobs)) stop("timediff needs to have length nObs if trackID is provided.")
 
+    prepare_tracks(trackID, nrow(allprobs)) # checks that the tracks are consecutive
     RTMB::REPORT(trackID)
 
     uID = unique(trackID)
@@ -969,14 +986,13 @@ forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
       phi = foo / sumfoo
       l_i = log(sumfoo)
 
-      for(t in 2:length(ind)) {
+      for(t in seq_along(ind)[-1]) {
         foo = t(RTMB::expAv(Q * timediff[ind[t]], t(phi), transpose = TRUE, tol = tol, trace = FALSE))
         if(exact[ind[t]]) {
-          multiplier = t(Qabs %*% allprobs[ind[t], absStates])
+          foo = absorb_exactly(foo, allprobs[ind[t], absStates, drop = FALSE])
         } else {
-          multiplier = allprobs[ind[t], stateInds, drop = FALSE]
+          foo = foo * allprobs[ind[t], stateInds, drop = FALSE]
         }
-        foo = foo * multiplier
         sumfoo = rowSums(foo)
         phi = foo / sumfoo
         l_i = l_i + log(sumfoo)

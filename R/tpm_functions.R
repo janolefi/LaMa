@@ -1112,6 +1112,7 @@ generator_inhom <- function(
 #' @param dm state dwell-time distributions arranged in a list of length \code{nStates}. Each list element needs to be a vector of length m_i, where m_i is the state aggregate size, containing the probabilities \eqn{F(t_k) - F(t_{k-1})} of the intervals \eqn{(t_{k-1}, t_k]}, \eqn{t_k = k \Delta_i}, \eqn{\Delta_i = t_{\max, i} / (m_i - 1)}.
 #' @param tmax start of the exponential tail, i.e. the end of the equidistant grid: a vector of length \code{nStates}, or a single value used for all states.
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
+#' @param iters number of fixed-point iterations correcting the Coxian approximation, such that its CDF matches the dwell-time CDF on the grid. \code{0} gives the uncorrected approximation. The correction requires a moderately fine grid (state aggregate sizes of about 20 or more).
 #'
 #' @return extended-state-space generator matrix of the approximating continuous-time HMM
 #' @export
@@ -1128,11 +1129,10 @@ generator_inhom <- function(
 #' tmax = qweibull(0.99, shape, scale)
 #' # defining interval probabilities on an equidistant grid
 #' interval_length = tmax / (m-1)
-#' #' # defining interval probabilities on the grids
 #' dm = lapply(1:2, function(i) diff(c(0, pweibull(1:m[i] * interval_length[i], shape[i], scale[i]))))
 #' # generator of the approximating continuous-time Markov chain
 #' Q = generator_cthsmm(omega, dm, tmax)
-generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
+generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10, iters = 5) {
   "[<-" <- ADoverload("[<-")
   "c" <- ADoverload("c")
   "diag<-" <- ADoverload("diag<-")
@@ -1140,16 +1140,18 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
   N <- length(dm)
   nAbs <- ncol(omega) - N
   if (nAbs < 0 || nrow(omega) != N) stop("omega needs dimension c(nStates, nStates + nAbs).")
+  if (iters < 0 || iters != round(iters)) stop("iters must be a non-negative integer.")
   if (length(tmax) == 1) tmax <- rep(tmax, N)
 
   agsizes <- vapply(dm, length, 1L)
   M <- sum(agsizes) + nAbs
   starts <- c(0L, cumsum(agsizes))
 
-  Q <- AD(Matrix::Matrix(0, M, M))
+  Q <- matrix(0, M, M)
   for (i in 1:N) {
     idx_i <- (starts[i] + 1):starts[i + 1]
-    ph <- coxian_ph(dm[[i]], tmax[i], eps)
+    dm_i <- if (iters > 0) coxian_correct_dm(dm[[i]], tmax[i], eps, iters) else dm[[i]]
+    ph <- coxian_subgen(dm_i, tmax[i], eps)
     Q[idx_i, idx_i] <- ph$B
     for (j in setdiff(1:N, i)) Q[idx_i, starts[j] + 1] <- omega[i, j] * ph$exit
     for (a in seq_len(nAbs)) Q[idx_i, sum(agsizes) + a] <- omega[i, N + a] * ph$exit
@@ -1157,10 +1159,10 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
 
   diag(Q) <- 0
   diag(Q) <- -rowSums(Q)
-  Q
+  as(AD(Q), "sparseMatrix")
 }
 
-coxian_ph <- function(dm, tmax, eps = 1e-10) {
+coxian_subgen <- function(dm, tmax, eps) {
   "[<-" <- ADoverload("[<-")
   "c" <- ADoverload("c")
   "diag<-" <- ADoverload("diag<-")
@@ -1184,6 +1186,31 @@ coxian_ph <- function(dm, tmax, eps = 1e-10) {
   B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
 
   list(B = B, exit = hbar_k)
+}
+
+coxian_correct_dm <- function(dm, tmax, eps, iters) {
+  "[<-" <- ADoverload("[<-")
+  "c" <- ADoverload("c")
+  m <- length(dm)
+  Delta <- tmax / (m - 1)
+
+  p_F <- c(dm, 1 - sum(dm))                   
+  p_r <- p_F                                   
+  for (r in seq_len(iters)) {
+    # CDF of a phase-type is F(t) = 1 - alpha * exp(Bt) * 1_vec.
+    subgen <- as(AD(coxian_subgen(p_r[1:m], tmax, eps)$B) * Delta, "sparseMatrix")
+    alpha <- matrix(c(1, rep(0, m - 1)), ncol = 1)
+    phase_probs <- alpha # alpha * exp(Bt), initially for t=0 just alpha.
+    F_m <- numeric(m)                       
+    for (k in 1:m) {
+      phase_probs <- RTMB::expAv(subgen, phase_probs, transpose = TRUE, tol = 1e-10)
+      F_m[k] <- 1 - sum(phase_probs)
+    }
+    p_m <- c(diff(c(0, F_m)), 1 - F_m[m])      
+    p_r <- p_r * p_F / p_m                     
+    p_r <- p_r / sum(p_r)                      
+  }
+  p_r[1:m]                                    
 }
 
 

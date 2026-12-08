@@ -837,6 +837,7 @@ forward_hsmm <- function(dm, omega, allprobs,
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
 #' @param report logical, indicating whether initial distribution, approximating generator matrix and \code{allprobs} matrix should be reported from the fitted model. Defaults to \code{TRUE}.
 #' @param tol tolerance of the matrix exponential applied to the forward variable. Usually, this should not be changed.
+#' @param iters number of fixed-point iterations correcting the Coxian approximations of the dwell-time distributions, see \code{\link{generator_cthsmm}}. \code{0} gives the uncorrected approximation.
 #'
 #' @return CTHSMM log-likelihood for given data and parameters
 #' @export
@@ -845,7 +846,8 @@ forward_hsmm <- function(dm, omega, allprobs,
 #' @examples
 #' # currently no examples
 forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
-                          trackID = NULL, delta = NULL, exact = NULL, eps = 1e-10, report = TRUE, tol = 1e-10){
+                          trackID = NULL, delta = NULL, exact = NULL, eps = 1e-10, report = TRUE, tol = 1e-10,
+                          iters = 5){
   
   force(allprobs) 
   .lama_env$streams <- NULL
@@ -880,7 +882,7 @@ forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
   # Remove absorbing rows of omega, if provided
   omega_trans = omega[seq_len(nTrans), , drop = FALSE]
   # Generator can take non-square omega but outputs a square Q with the absorbing 0 rows.
-  Q = generator_cthsmm(omega_trans, dm, tmax, eps = eps) 
+  Q = generator_cthsmm(omega_trans, dm, tmax, eps = eps, iters = iters) 
   if(nAbs > 0) Qabs = as.matrix(Q[, absCols, drop = FALSE]) # just the columns of the absorbing states
 
   if(is.null(trackID)) {

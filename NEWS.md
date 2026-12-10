@@ -63,6 +63,9 @@
 * `pseudo_res(mod)`: each density keeps its own family. Before, all data streams got the family of 
   the last density found in the likelihood function, so that a continuous stream got discrete 
   residuals if a discrete density was also used
+* `multistart()`: runs that reach the best negative log-likelihood count as converged whatever the 
+  convergence code, and the limit for the gradient is relative to the negative log-likelihood. 
+  Before, good runs were often not counted for large data sets
 
 # LaMa 3.1.0
 

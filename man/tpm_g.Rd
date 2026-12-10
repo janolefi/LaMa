@@ -49,13 +49,13 @@ beta <- cbind(beta0, beta1, beta2) # coefficient matrix; with intercepts!
 #' Gamma <- tpm(beta, Z) # array with 100 slices
 }
 \seealso{
-Other transition probability matrix functions: 
-\code{\link{generator}()},
-\code{\link{generator_g}()},
-\code{\link{tpm}()},
-\code{\link{tpm_ct}()},
-\code{\link{tpm_g2}()},
-\code{\link{tpm_p}()},
-\code{\link{tpm_switch}()}
+Other transition probability matrix functions:
+\code{\link[=generator]{generator()}},
+\code{\link[=generator_g]{generator_g()}},
+\code{\link[=tpm]{tpm()}},
+\code{\link[=tpm_ct]{tpm_ct()}},
+\code{\link[=tpm_g2]{tpm_g2()}},
+\code{\link[=tpm_p]{tpm_p()}},
+\code{\link[=tpm_switch]{tpm_switch()}}
 }
 \concept{transition probability matrix functions}

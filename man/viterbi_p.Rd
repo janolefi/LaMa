@@ -48,11 +48,11 @@ allprobs = matrix(runif(2*n), nrow = n, ncol = 2)
 states = viterbi_p(delta, Gamma, allprobs, tod)
 }
 \seealso{
-Other decoding functions: 
-\code{\link{stateprobs}()},
-\code{\link{stateprobs_g}()},
-\code{\link{stateprobs_p}()},
-\code{\link{viterbi}()},
-\code{\link{viterbi_g}()}
+Other decoding functions:
+\code{\link[=stateprobs]{stateprobs()}},
+\code{\link[=stateprobs_g]{stateprobs_g()}},
+\code{\link[=stateprobs_p]{stateprobs_p()}},
+\code{\link[=viterbi]{viterbi()}},
+\code{\link[=viterbi_g]{viterbi_g()}}
 }
 \concept{decoding functions}

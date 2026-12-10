@@ -33,8 +33,8 @@ Pi = stationary_ct(Q)
 \seealso{
 \code{\link{generator}} to create a generator matrix
 
-Other stationary distribution functions: 
-\code{\link{stationary}()},
-\code{\link{stationary_p}()}
+Other stationary distribution functions:
+\code{\link[=stationary]{stationary()}},
+\code{\link[=stationary_p]{stationary_p()}}
 }
 \concept{stationary distribution functions}

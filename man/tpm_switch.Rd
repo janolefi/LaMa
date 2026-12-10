@@ -62,13 +62,13 @@ omega <- tpm_switch(beta, cbind(1, z)) # array with 100 slices
 omega <- tpm_switch(c(0.5, -1, 0.2, 0, 0.3, -0.4, 1, -0.1), byrow = TRUE)
 }
 \seealso{
-Other transition probability matrix functions: 
-\code{\link{generator}()},
-\code{\link{generator_g}()},
-\code{\link{tpm}()},
-\code{\link{tpm_ct}()},
-\code{\link{tpm_g}()},
-\code{\link{tpm_g2}()},
-\code{\link{tpm_p}()}
+Other transition probability matrix functions:
+\code{\link[=generator]{generator()}},
+\code{\link[=generator_g]{generator_g()}},
+\code{\link[=tpm]{tpm()}},
+\code{\link[=tpm_ct]{tpm_ct()}},
+\code{\link[=tpm_g]{tpm_g()}},
+\code{\link[=tpm_g2]{tpm_g2()}},
+\code{\link[=tpm_p]{tpm_p()}}
 }
 \concept{transition probability matrix functions}

@@ -104,11 +104,11 @@ How to build your latent Markov model: The role of time and space.
 Statistical Modelling, 25(6), 481--507.
 }
 \seealso{
-Other forward algorithms: 
-\code{\link{forward}()},
-\code{\link{forward_hsmm}()},
-\code{\link{forward_ihsmm}()},
-\code{\link{forward_p}()},
-\code{\link{forward_phsmm}()}
+Other forward algorithms:
+\code{\link[=forward]{forward()}},
+\code{\link[=forward_hsmm]{forward_hsmm()}},
+\code{\link[=forward_ihsmm]{forward_ihsmm()}},
+\code{\link[=forward_p]{forward_p()}},
+\code{\link[=forward_phsmm]{forward_phsmm()}}
 }
 \concept{forward algorithms}

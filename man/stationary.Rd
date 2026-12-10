@@ -30,8 +30,8 @@ Delta = stationary(Gamma)
 \seealso{
 \code{\link{tpm}} to create a transition probability matrix using the multinomial logistic link (softmax)
 
-Other stationary distribution functions: 
-\code{\link{stationary_ct}()},
-\code{\link{stationary_p}()}
+Other stationary distribution functions:
+\code{\link[=stationary_ct]{stationary_ct()}},
+\code{\link[=stationary_p]{stationary_p()}}
 }
 \concept{stationary distribution functions}

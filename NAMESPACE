@@ -99,56 +99,68 @@ export(viterbi_p)
 export(zero_inflate)
 import(RTMB)
 importFrom(MASS,ginv)
-importFrom(RTMB,REPORT)
-importFrom(RTMB,dnorm)
-importFrom(RTMB,eigen)
-importFrom(RTMBdist,dgamma2)
-importFrom(RTMBdist,dskewnorm)
-importFrom(RTMBdist,dvm)
-importFrom(RTMBdist,dwrpcauchy)
-importFrom(RTMBdist,mcreport)
-importFrom(RTMBdist,pgamma2)
-importFrom(RTMBdist,pskewnorm)
-importFrom(RTMBdist,pvm)
-importFrom(RTMBdist,pwrpcauchy)
-importFrom(RTMBdist,qgamma2)
-importFrom(RTMBdist,qskewnorm)
-importFrom(RTMBdist,rgamma2)
-importFrom(RTMBdist,rskewnorm)
-importFrom(RTMBdist,rvm)
-importFrom(RTMBdist,rwrpcauchy)
+importFrom(RTMB,
+  REPORT,
+  dnorm,
+  eigen
+)
+importFrom(RTMBdist,
+  dgamma2,
+  dskewnorm,
+  dvm,
+  dwrpcauchy,
+  mcreport,
+  pgamma2,
+  pskewnorm,
+  pvm,
+  pwrpcauchy,
+  qgamma2,
+  qskewnorm,
+  rgamma2,
+  rskewnorm,
+  rvm,
+  rwrpcauchy
+)
 importFrom(Rcpp,sourceCpp)
-importFrom(graphics,abline)
-importFrom(graphics,hist)
-importFrom(graphics,legend)
-importFrom(graphics,lines)
-importFrom(graphics,par)
-importFrom(graphics,points)
-importFrom(graphics,polygon)
-importFrom(mgcv,cSplineDes)
-importFrom(mgcv,gam)
-importFrom(mgcv,initial.sp)
-importFrom(mgcv,predict.gam)
-importFrom(mgcv,rmvn)
-importFrom(mgcv,s)
+importFrom(graphics,
+  abline,
+  hist,
+  legend,
+  lines,
+  par,
+  points,
+  polygon
+)
+importFrom(mgcv,
+  cSplineDes,
+  gam,
+  initial.sp,
+  predict.gam,
+  rmvn,
+  s
+)
 importFrom(numDeriv,jacobian)
 importFrom(splines2,bSpline)
-importFrom(stats,AIC)
-importFrom(stats,BIC)
-importFrom(stats,acf)
-importFrom(stats,coef)
-importFrom(stats,logLik)
-importFrom(stats,na.omit)
-importFrom(stats,na.pass)
-importFrom(stats,optimHess)
-importFrom(stats,ppoints)
-importFrom(stats,qqnorm)
-importFrom(stats,residuals)
-importFrom(stats,runif)
-importFrom(stats,setNames)
-importFrom(stats,simulate)
-importFrom(stats,update)
-importFrom(stats,vcov)
-importFrom(utils,modifyList)
-importFrom(utils,tail)
+importFrom(stats,
+  AIC,
+  BIC,
+  acf,
+  coef,
+  logLik,
+  na.omit,
+  na.pass,
+  optimHess,
+  ppoints,
+  qqnorm,
+  residuals,
+  runif,
+  setNames,
+  simulate,
+  update,
+  vcov
+)
+importFrom(utils,
+  modifyList,
+  tail
+)
 useDynLib(LaMa, .registration=TRUE)

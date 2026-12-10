@@ -25,3 +25,8 @@ Useful links:
 
 **Maintainer**: Jan-Ole Fischer <jan-ole.fischer@mailbox.org>
 ([ORCID](https://orcid.org/0009-0004-1556-9053))
+
+Authors:
+
+- Jan-Ole Fischer <jan-ole.fischer@mailbox.org>
+  ([ORCID](https://orcid.org/0009-0004-1556-9053))

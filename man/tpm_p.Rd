@@ -81,13 +81,13 @@ Gamma2 = tpm_p(tod, L, beta, degree = 1)
 all(Gamma1 == Gamma2) # same result
 }
 \seealso{
-Other transition probability matrix functions: 
-\code{\link{generator}()},
-\code{\link{generator_g}()},
-\code{\link{tpm}()},
-\code{\link{tpm_ct}()},
-\code{\link{tpm_g}()},
-\code{\link{tpm_g2}()},
-\code{\link{tpm_switch}()}
+Other transition probability matrix functions:
+\code{\link[=generator]{generator()}},
+\code{\link[=generator_g]{generator_g()}},
+\code{\link[=tpm]{tpm()}},
+\code{\link[=tpm_ct]{tpm_ct()}},
+\code{\link[=tpm_g]{tpm_g()}},
+\code{\link[=tpm_g2]{tpm_g2()}},
+\code{\link[=tpm_switch]{tpm_switch()}}
 }
 \concept{transition probability matrix functions}

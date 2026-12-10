@@ -67,11 +67,11 @@ allprobs = matrix(runif(10), nrow = 10, ncol = 2)
 probs = stateprobs(delta, Gamma, allprobs)
 }
 \seealso{
-Other decoding functions: 
-\code{\link{stateprobs_g}()},
-\code{\link{stateprobs_p}()},
-\code{\link{viterbi}()},
-\code{\link{viterbi_g}()},
-\code{\link{viterbi_p}()}
+Other decoding functions:
+\code{\link[=stateprobs_g]{stateprobs_g()}},
+\code{\link[=stateprobs_p]{stateprobs_p()}},
+\code{\link[=viterbi]{viterbi()}},
+\code{\link[=viterbi_g]{viterbi_g()}},
+\code{\link[=viterbi_p]{viterbi_p()}}
 }
 \concept{decoding functions}

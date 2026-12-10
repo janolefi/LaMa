@@ -82,11 +82,11 @@ par = c(-2,-2,            # initial tpm intercepts (logit-scale)
 mod = nlm(nll, par, step = trex$step[1:500], tod = trex$tod[1:500])
 }
 \seealso{
-Other forward algorithms: 
-\code{\link{forward}()},
-\code{\link{forward_g}()},
-\code{\link{forward_hsmm}()},
-\code{\link{forward_ihsmm}()},
-\code{\link{forward_phsmm}()}
+Other forward algorithms:
+\code{\link[=forward]{forward()}},
+\code{\link[=forward_g]{forward_g()}},
+\code{\link[=forward_hsmm]{forward_hsmm()}},
+\code{\link[=forward_ihsmm]{forward_ihsmm()}},
+\code{\link[=forward_phsmm]{forward_phsmm()}}
 }
 \concept{forward algorithms}

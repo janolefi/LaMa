@@ -64,7 +64,9 @@ from the best fit, as \code{RTMB} keeps the parameters with the lowest negative 
 \details{
 \strong{Stopping.} Two runs reach the same optimum if their negative log-likelihoods differ by less than
 \code{tol} (relative), so permuted states (label switching) count as the same optimum.
-Only converged runs (convergence code 0 and maximum gradient component below 0.01) count for stopping.
+Only converged runs count for stopping: those that reached the best negative log-likelihood (within \code{tol}),
+and those with convergence code 0 and maximum gradient component below 0.01, or below \code{tol} times the
+negative log-likelihood if this is larger, as gradients grow with the amount of data.
 In any case, at most \code{nstarts} starts are run.
 \itemize{
   \item \code{stop = "bayes"} uses the Bayesian stopping rule of Boender and Rinnooy Kan (1987):

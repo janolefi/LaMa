@@ -8,7 +8,9 @@
 #' @details
 #' \strong{Stopping.} Two runs reach the same optimum if their negative log-likelihoods differ by less than
 #' \code{tol} (relative), so permuted states (label switching) count as the same optimum.
-#' Only converged runs (convergence code 0 and maximum gradient component below 0.01) count for stopping.
+#' Only converged runs count for stopping: those that reached the best negative log-likelihood (within \code{tol}),
+#' and those with convergence code 0 and maximum gradient component below 0.01, or below \code{tol} times the
+#' negative log-likelihood if this is larger, as gradients grow with the amount of data.
 #' In any case, at most \code{nstarts} starts are run.
 #' \itemize{
 #'   \item \code{stop = "bayes"} uses the Bayesian stopping rule of Boender and Rinnooy Kan (1987):
@@ -141,14 +143,14 @@ multistart <- function(obj, nstarts = 20, sd = 1, starts = NULL, scale = c("fixe
     }
 
     # stopping rules on the converged runs
-    nll <- runs$nll[converged(runs)]
+    nll <- runs$nll[converged(runs, tol)]
     if(length(nll) && stop != "none") {
       best <- min(nll)
       if(stop == "hits" && sum(nll - best <= tol * max(1, abs(best))) >= hits) {
         stopped <- "best optimum reached often enough"; break
       }
       # Bayesian rule only on random draws: not run 1 (obj$par) or given starts
-      nll_r <- runs$nll[setdiff(converged(runs), 1)]
+      nll_r <- runs$nll[setdiff(converged(runs, tol), 1)]
       k <- length(nll_r)
       w <- if(k) n_optima(nll_r, tol) else 0
       if(stop == "bayes" && is.null(starts) && k > w + 2 && w * (k - 1) / (k - w - 2) < w + 0.5) {
@@ -164,7 +166,7 @@ multistart <- function(obj, nstarts = 20, sd = 1, starts = NULL, scale = c("fixe
   out$starts <- unname(P)
 
   if(!silent) {
-    nll <- runs$nll[converged(runs)]
+    nll <- runs$nll[converged(runs, tol)]
     best <- runs$nll[ibest]
     cat(nrow(runs), "starts,", length(nll), "converged,", if(length(nll)) n_optima(nll, tol) else 0, "distinct optima,",
         "best reached", sum(nll - best <= tol * max(1, abs(best))), "times; stopped:", stopped, "\n")
@@ -172,8 +174,15 @@ multistart <- function(obj, nstarts = 20, sd = 1, starts = NULL, scale = c("fixe
   out
 }
 
-# converged runs: convergence code 0 and small gradient, as optimisers can stop on flat regions
-converged <- function(runs) which(runs$convergence == 0 & runs$mgc < 0.01)
+# converged runs: at the best nll (any code, as optimisers complain about flat directions at the optimum),
+# or convergence code 0 and small gradient, relative to the nll, as both grow with the amount of data
+converged <- function(runs, tol) {
+  if(all(is.na(runs$nll))) return(integer(0)) # all runs failed
+  best <- min(runs$nll, na.rm = TRUE)
+  at_best <- runs$nll - best <= tol * max(1, abs(best))
+  small_gr <- runs$mgc < pmax(0.01, tol * abs(runs$nll))
+  which(at_best | (runs$convergence == 0 & small_gr))
+}
 
 # number of distinct optima: sorted nll values further apart than tol (relative)
 n_optima <- function(nll, tol) {

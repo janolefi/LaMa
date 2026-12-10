@@ -63,3 +63,16 @@ test_that("multistart: unit information scatter", {
   o <- suppressWarnings(multistart(obj, nstarts = 4, scale = "unit_info", stop = "none", seed = 1, silent = TRUE))
   expect_equal(nrow(o$runs), 4)
 })
+
+test_that("multistart: converged runs", {
+  # large nll: at the best nll counts with any code or gradient, other optima need code 0 and a small gradient
+  runs <- data.frame(nll = c(148000, 148000.01, 148700, 148700, 148700, NA),
+                     convergence = c(0, 1, 0, 1, 0, NA),
+                     mgc = c(0.02, 0.05, 0.02, 0.02, 5, NA))
+  expect_equal(converged(runs, 1e-6), 1:3)
+  # small nll: gradient below 0.01
+  runs <- data.frame(nll = c(500, 600, 600), convergence = 0, mgc = c(1e-4, 0.005, 0.02))
+  expect_equal(converged(runs, 1e-6), 1:2)
+  # all runs failed
+  expect_length(converged(data.frame(nll = NA, convergence = NA, mgc = NA), 1e-6), 0)
+})

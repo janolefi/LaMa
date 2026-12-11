@@ -1150,11 +1150,10 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10, iters = 5) {
   Q <- matrix(0, M, M)
   for (i in 1:N) {
     idx_i <- (starts[i] + 1):starts[i + 1]
-    dm_i <- if (iters > 0) coxian_correct_dm(dm[[i]], tmax[i], eps, iters) else dm[[i]]
-    ph <- coxian_subgen(dm_i, tmax[i], eps)
-    Q[idx_i, idx_i] <- ph$B
-    for (j in setdiff(1:N, i)) Q[idx_i, starts[j] + 1] <- omega[i, j] * ph$exit
-    for (a in seq_len(nAbs)) Q[idx_i, sum(agsizes) + a] <- omega[i, N + a] * ph$exit
+    subgen <- coxian_subgen(dm[[i]], tmax[i], eps, iters)
+    Q[idx_i, idx_i] <- subgen$B
+    for (j in setdiff(1:N, i)) Q[idx_i, starts[j] + 1] <- omega[i, j] * subgen$exit
+    for (a in seq_len(nAbs)) Q[idx_i, sum(agsizes) + a] <- omega[i, N + a] * subgen$exit
   }
 
   diag(Q) <- 0
@@ -1162,7 +1161,7 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10, iters = 5) {
   as(AD(Q), "sparseMatrix")
 }
 
-coxian_subgen <- function(dm, tmax, eps) {
+coxian_subgen <- function(dm, tmax, eps, iters) {
   "[<-" <- ADoverload("[<-")
   "c" <- ADoverload("c")
   "diag<-" <- ADoverload("diag<-")
@@ -1171,46 +1170,51 @@ coxian_subgen <- function(dm, tmax, eps) {
   if (m < 2) stop("Each state needs at least 2 phases.")
   Delta <- tmax / (m - 1)
 
-  Fm <- cumsum(c(0, dm[-m]))
-  ci <- max2(dm, eps) / (1 - Fm + eps / 2)
-  cim <- max2(1 - ci, 0)
-  dH_k <- -log(max2(cim, eps))
-
-  pi_k <- -expm1(-dH_k)
-  hbar_k <- dH_k / Delta
-  lambda_k <- hbar_k / pi_k
-  prog_rate_k <- (1 - pi_k[-m]) * lambda_k[-m]
-
-  B <- matrix(0, m, m)
-  diag(B) <- -(c(prog_rate_k, 0) + hbar_k)
-  B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
-
-  list(B = B, exit = hbar_k)
-}
-
-coxian_correct_dm <- function(dm, tmax, eps, iters) {
-  "[<-" <- ADoverload("[<-")
-  "c" <- ADoverload("c")
-  m <- length(dm)
-  Delta <- tmax / (m - 1)
-
-  p_F <- c(dm, 1 - sum(dm))                   
-  p_r <- p_F                                   
-  for (r in seq_len(iters)) {
-    # CDF of a phase-type is F(t) = 1 - alpha * exp(Bt) * 1_vec.
-    subgen <- as(AD(coxian_subgen(p_r[1:m], tmax, eps)$B) * Delta, "sparseMatrix")
-    alpha <- matrix(c(1, rep(0, m - 1)), ncol = 1)
-    phase_probs <- alpha # alpha * exp(Bt), initially for t=0 just alpha.
-    F_m <- numeric(m)                       
-    for (k in 1:m) {
-      phase_probs <- RTMB::expAv(subgen, phase_probs, transpose = TRUE, tol = 1e-10)
-      F_m[k] <- 1 - sum(phase_probs)
-    }
-    p_m <- c(diff(c(0, F_m)), 1 - F_m[m])      
-    p_r <- p_r * p_F / p_m                     
-    p_r <- p_r / sum(p_r)                      
+  # hazard increments H(t_k) - H(t_{k-1}) from interval probabilities F(t_k) - F(t_{k-1})
+  props_to_hazards <- function(dm) {
+    Fm <- cumsum(c(0, dm[-m]))
+    ci <- max2(dm, eps) / (1 - Fm + eps / 2)  # discrete hazards
+    -log(max2(1 - ci, eps))
   }
-  p_r[1:m]                                    
+
+  # Coxian sub-generator B and exit rates from the hazard increments
+  subgen <- function(dH_k) {
+    pi_k <- -expm1(-dH_k)
+    hbar_k <- dH_k / Delta
+    lambda_k <- hbar_k / pi_k
+    prog_rate_k <- (1 - pi_k[-m]) * lambda_k[-m]
+    B <- matrix(0, m, m)
+    diag(B) <- -(c(prog_rate_k, 0) + hbar_k)
+    B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
+    list(B = B, exit = hbar_k)
+  }
+
+  # phase-type CDF for given coxian subgenerator B
+  phasetype_cdf <- function(B) {
+    B_Delta <- as(AD(B) * Delta, "sparseMatrix")
+    alpha <- matrix(c(1, rep(0, m - 1)), ncol = 1) # always start in first phase
+    phase_probs <- alpha # alpha * exp(Bt), initially for t=0 just alpha.
+    F_k <- numeric(m)
+    for (k in 1:m) {
+      phase_probs <- RTMB::expAv(B_Delta, phase_probs, transpose = TRUE, tol = 1e-14)
+      F_k[k] <- 1 - sum(phase_probs)
+    }
+    F_k
+  }
+
+  dH_F <- props_to_hazards(dm) # hazard increments of true distribution
+  cox <- subgen(dH_F) # sub-generator B and exit rates (plain HCPH)
+
+  # optional phase-type correction, by adjusting the hazard increments
+  dH_input <- dH_F # starting input are the true hazard increments
+  for (r in seq_len(iters)) {
+    F_approx <- phasetype_cdf(cox$B) # CDF of the HCPH at the current hazard increments
+    dH_approx <- props_to_hazards(diff(c(0, F_approx))) # its hazard increments
+    dH_input <- dH_input * dH_F / dH_approx # update hazard values
+    dH_input <- min2(max2(dH_input, eps), -log(eps)) # just numerical stability stuff
+    cox <- subgen(dH_input) # rebuild the subgenerator
+  }
+  cox
 }
 
 

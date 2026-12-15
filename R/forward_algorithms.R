@@ -839,6 +839,7 @@ forward_hsmm <- function(dm, omega, allprobs,
 #' @param report logical, indicating whether the initial distribution \code{delta} of the approximating chain, \code{dm}, \code{omega}, \code{allprobs} and the other inputs should be reported from the fitted model. Defaults to \code{TRUE}.
 #' @param tol tolerance of the matrix exponential applied to the forward variable. Usually, this should not be changed.
 #' @param logspace logical, indicating whether \code{allprobs} contains log-probabilities (with \code{log(0)} for absorbing states that are not observed). Defaults to \code{FALSE}.
+#' @param iters number of fixed-point iterations correcting the Coxian approximations of the dwell-time distributions, see \code{\link{generator_cthsmm}}. \code{0} gives the uncorrected approximation.
 #'
 #' @return CTHSMM log-likelihood for given data and parameters
 #' @export
@@ -848,17 +849,17 @@ forward_hsmm <- function(dm, omega, allprobs,
 #' # currently no examples
 forward_cthsmm = function(dm, omega, allprobs, timediff, tmax,
                           trackID = NULL, delta = NULL, exact = NULL, eps = 1e-10, report = TRUE, tol = 1e-10,
-                          logspace = FALSE){
+                          logspace = FALSE, iters = 5){
   
   force(allprobs) # statedens() may be called in the argument, so evaluate it before reading the streams
   streams <- take_streams()
   if(simulating(streams)) stop("Simulation is not available for continuous-time HSMMs.")
   if(record_allprobs(allprobs, logspace)) return(0) # pseudo_res(mod)
   
-  inp <- prepare_cthsmm(dm, omega, allprobs, timediff, tmax, trackID, delta, exact, logspace, eps)
+  inp <- prepare_cthsmm(dm, omega, allprobs, timediff, tmax, trackID, delta, exact, logspace, eps, iters)
   if(report) {
     if(!is.null(streams)) REPORT(streams)
-    report_cthsmm(inp, dm, omega, if(logspace) exp(allprobs) else allprobs, timediff, tmax, trackID, eps)
+    report_cthsmm(inp, dm, omega, if(logspace) exp(allprobs) else allprobs, timediff, tmax, trackID, eps, iters)
   }
   
   run_forward_cthsmm(inp, tol)

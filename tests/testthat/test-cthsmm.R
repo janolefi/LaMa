@@ -8,6 +8,19 @@ fresh_ct <- function(delta, m, nAbs = 0) {
   replace(numeric(sum(m) + nAbs), first, delta)
 }
 
+# model object with Weibull shapes as parameters, other arguments for forward_cthsmm()
+ct_model <- function(allprobs = P_ct, omega = omega_ct, ...) {
+  nll <- function(par) {
+    "c" <- RTMB::ADoverload("c")
+    dm <- lapply(1:2, function(i) {
+      delta <- tmax_ct[i] / (m_ct[i] - 1)
+      diff(c(0, RTMB::pweibull(1:m_ct[i] * delta, exp(par$log_shape[i]), scale_ct[i])))
+    })
+    -forward_cthsmm(dm, omega, allprobs, timediff_ct[-1], tmax_ct, ...)
+  }
+  lama(RTMB::MakeADFun(nll, list(log_shape = log(shape_ct)), silent = TRUE))
+}
+
 # ---- phase-type approximation ----
 
 test_that("coxian_ph matches the construction", {
@@ -56,6 +69,62 @@ test_that("generator_cthsmm matches the construction, with and without absorbing
   expect_close(Q, ref_Q(omega_abs, dm_ct, tmax_ct))
   expect_equal(dim(Q), c(sum(m_ct) + 1, sum(m_ct) + 1))
   expect_true(all(Q[sum(m_ct) + 1, ] == 0)) # absorbing
+})
+
+test_that("coxian_ph: correction of the hazard increments", {
+  # equidistant and other grids
+  points <- cumsum(seq(0.2, 1, length.out = m_ct[1]))
+  dm <- diff(c(0, pweibull(points, shape_ct[1], scale_ct[1])))
+  for(iters in c(1, 5)) {
+    ph <- coxian_ph(dm_ct[[2]], tmax_ct[2], iters = iters)
+    expect_close(ph$B, ref_coxian(dm_ct[[2]], tmax_ct[2], iters)$B)
+    ph <- coxian_ph(dm, points, iters = iters)
+    expect_close(ph$B, ref_coxian(dm, points, iters)$B)
+  }
+  # the CDF gets closer to the true one on the grid, mean and sd as well
+  m <- 30
+  mean <- 4.5
+  sd <- 2
+  tmax <- qgamma2(0.99, mean, sd)
+  dm <- ref_grid_dm(function(x) pgamma2(x, mean, sd), m, tmax)
+  fit <- sapply(c(0, 5, 50), function(iters) {
+    B <- coxian_ph(dm, tmax, iters = iters)$B
+    inv <- solve(-B)
+    mu <- sum(inv[1, ])
+    c(error = max(abs(phasetype_cdf(B, rep(tmax / (m - 1), m)) - cumsum(dm))),
+      mean = mu, sd = sqrt(2 * sum((inv %*% inv)[1, ]) - mu^2))
+  })
+  expect_true(all(diff(fit["error", ]) < 0))
+  expect_lt(fit["error", 3], 1e-3)
+  expect_equal(fit[c("mean", "sd"), 3], c(mean = mean, sd = sd), tolerance = 0.01)
+  # one phase is exact, nothing to correct
+  expect_equal(coxian_ph(pexp(2, 0.8), 2, iters = 5), coxian_ph(pexp(2, 0.8), 2))
+  # with AD, the CDF is computed by expAv()
+  f <- function(p) {
+    "c" <- RTMB::ADoverload("c")
+    coxian_ph(diff(c(0, RTMB::pweibull(points, p[1], p[2]))), points, iters = 5)$exit
+  }
+  p <- c(shape_ct[1], scale_ct[1])
+  F <- RTMB::MakeTape(f, c(1, 1))
+  expect_close(F(p), f(p))
+  numeric_jac <- sapply(1:2, function(j) {
+    e <- replace(0 * p, j, 1e-5)
+    (f(p + e) - f(p - e)) / 2e-5
+  })
+  expect_close(F$jacobian(p), numeric_jac, tolerance = 1e-5)
+})
+
+test_that("iters of generator_cthsmm, forward_cthsmm and the model object", {
+  Q <- ref_Q(omega_ct, dm_ct, tmax_ct, iters = 0)
+  expect_close(as.matrix(generator_cthsmm(omega_ct, dm_ct, tmax_ct, iters = 0)), Q)
+  expect_error(generator_cthsmm(omega_ct, dm_ct, tmax_ct, iters = 1.5), "non-negative integer")
+  llk <- ref_forward_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct)
+  expect_close(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, iters = 0, report = FALSE), llk)
+  # summary and state probabilities use the iters of the model
+  mod <- ct_model(iters = 0)
+  expect_equal(mod$iters, 0)
+  expect_close(summary(mod)$dwell, sapply(1:2, function(i) sum(solve(-ref_coxian(dm_ct[[i]], tmax_ct[i])$B)[1, ])))
+  expect_close(stateprobs(mod), ref_stateprobs_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct, state_ct))
 })
 
 # ---- forward algorithm ----
@@ -252,7 +321,7 @@ test_that("grids that are not equidistant, given by their points", {
   # summary and state probabilities with such a grid
   nll <- function(par) -forward_cthsmm(dm, omega_ct + 0 * par$x, P_ct, timediff_ct[-1], points)
   mod <- lama(RTMB::MakeADFun(nll, list(x = 0), silent = TRUE))
-  expect_close(summary(mod)$dwell, sapply(1:2, function(i) sum(solve(-ref_coxian(dm[[i]], points[[i]])$B)[1, ])))
+  expect_close(summary(mod)$dwell, sapply(1:2, function(i) sum(solve(-ref_coxian(dm[[i]], points[[i]], iters = 5)$B)[1, ])))
   expect_close(stateprobs(mod), ref_stateprobs_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct, state_ct))
   # checks
   expect_error(forward_cthsmm(dm, omega_ct, P_ct, timediff_ct[-1], list(points[[1]], points[[2]][-1]), report = FALSE),
@@ -262,19 +331,6 @@ test_that("grids that are not equidistant, given by their points", {
 })
 
 # ---- model objects ----
-
-# model object with Weibull shapes as parameters, other arguments for forward_cthsmm()
-ct_model <- function(allprobs = P_ct, omega = omega_ct, ...) {
-  nll <- function(par) {
-    "c" <- RTMB::ADoverload("c")
-    dm <- lapply(1:2, function(i) {
-      delta <- tmax_ct[i] / (m_ct[i] - 1)
-      diff(c(0, RTMB::pweibull(1:m_ct[i] * delta, exp(par$log_shape[i]), scale_ct[i])))
-    })
-    -forward_cthsmm(dm, omega, allprobs, timediff_ct[-1], tmax_ct, ...)
-  }
-  lama(RTMB::MakeADFun(nll, list(log_shape = log(shape_ct)), silent = TRUE))
-}
 
 test_that("forward_cthsmm: model object, reported quantities and number of observations", {
   mod <- ct_model()
@@ -299,16 +355,16 @@ test_that("forward_cthsmm: model object, reported quantities and number of obser
 
 test_that("summary() of continuous-time HSMMs: omega, stationary distribution and mean dwell times", {
   omega3 <- tpm_switch(c(0.3, -0.2, 0.1))
-  m3 <- c(6, 8, 5)
+  m3 <- c(6, 8, 15)
   tmax3 <- c(tmax_ct, 2)
-  dm3 <- c(dm_ct, list(ref_grid_dm(function(x) pgamma(x, 3, 3), 5, 2)))
+  dm3 <- c(dm_ct, list(ref_grid_dm(function(x) pgamma(x, 3, 3), 15, 2)))
   P3 <- cbind(P_ct, runif(n_ct))
   nll <- function(par) -forward_cthsmm(dm3, omega3 + 0 * par$x, P3, timediff_ct[-1], tmax3)
   s <- summary(lama(RTMB::MakeADFun(nll, list(x = 0), silent = TRUE)))
   expect_close(s$omega, omega3)
   expect_equal(dimnames(s$omega), list(c("S1", "S2", "S3"), c("S1", "S2", "S3")))
   # mean dwell times alpha (-B)^-1 1 of the phase types
-  dwell <- sapply(1:3, function(i) sum(solve(-ref_coxian(dm3[[i]], tmax3[i])$B)[1, ]))
+  dwell <- sapply(1:3, function(i) sum(solve(-ref_coxian(dm3[[i]], tmax3[i], iters = 5)$B)[1, ]))
   expect_close(s$dwell, dwell)
   # stationary distribution of the chain, summed over the phases
   Q <- ref_Q(omega3, dm3, tmax3)

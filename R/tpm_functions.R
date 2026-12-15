@@ -1115,6 +1115,7 @@ generator_inhom <- function(
 #' @param tmax start of the exponential tail, i.e. the end of the equidistant grid: a vector of length \code{nStates}, or a single value used for all states.
 #' Alternatively, a list with the grid points of each state, i.e. the right ends \eqn{t_1 < \dots < t_{m_i}} of the intervals, one per entry of \code{dm}, for grids that are not equidistant.
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
+#' @param iters number of fixed-point iterations correcting the Coxian approximation, such that its CDF matches the dwell-time CDF on the grid. \code{0} gives the uncorrected approximation. The correction needs enough phases (about 20 or more, and more for concentrated distributions).
 #'
 #' @return extended-state-space generator matrix of the approximating continuous-time HMM
 #' @export
@@ -1131,11 +1132,10 @@ generator_inhom <- function(
 #' tmax = qweibull(0.99, shape, scale)
 #' # defining interval probabilities on an equidistant grid
 #' interval_length = tmax / (m-1)
-#' #' # defining interval probabilities on the grids
 #' dm = lapply(1:2, function(i) diff(c(0, pweibull(1:m[i] * interval_length[i], shape[i], scale[i]))))
 #' # generator of the approximating continuous-time Markov chain
 #' Q = generator_cthsmm(omega, dm, tmax)
-generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
+generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10, iters = 5) {
   "[<-" <- ADoverload("[<-")
   "c" <- ADoverload("c")
   "diag<-" <- ADoverload("diag<-")
@@ -1143,17 +1143,18 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
   N <- length(dm)
   nAbs <- ncol(omega) - N
   if (nAbs < 0 || nrow(omega) != N) stop("omega needs dimension c(nStates, nStates + nAbs).")
+  if (iters < 0 || iters != round(iters)) stop("iters must be a non-negative integer.")
   if (!is.list(tmax) && length(tmax) == 1) tmax <- rep(tmax, N)
 
   agsizes <- vapply(dm, length, 1L)
   M <- sum(agsizes) + nAbs
   starts <- c(0L, cumsum(agsizes))
 
-  Q <- AD(Matrix::Matrix(0, M, M))
+  Q <- matrix(0, M, M)
   for (i in 1:N) {
     idx_i <- (starts[i] + 1):starts[i + 1]
     grid_i <- if (is.list(tmax)) tmax[[i]] else tmax[i] # end of the grid, or all its points
-    ph <- coxian_ph(dm[[i]], grid_i, eps)
+    ph <- coxian_ph(dm[[i]], grid_i, eps, iters)
     Q[idx_i, idx_i] <- ph$B
     for (j in setdiff(1:N, i)) Q[idx_i, starts[j] + 1] <- omega[i, j] * ph$exit
     for (a in seq_len(nAbs)) Q[idx_i, sum(agsizes) + a] <- omega[i, N + a] * ph$exit
@@ -1161,10 +1162,12 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
 
   diag(Q) <- 0
   diag(Q) <- -rowSums(Q)
-  Q
+  as(AD(Q), "sparseMatrix")
 }
 
-coxian_ph <- function(dm, tmax, eps = 1e-10) {
+# Coxian phase type of one state: sub-generator B and exit rates
+# iters: number of corrections of the hazard increments, such that its CDF matches the one of dm on the grid
+coxian_ph <- function(dm, tmax, eps = 1e-10, iters = 0) {
   "[<-" <- ADoverload("[<-")
   "c" <- ADoverload("c")
   "diag<-" <- ADoverload("diag<-")
@@ -1173,27 +1176,64 @@ coxian_ph <- function(dm, tmax, eps = 1e-10) {
   # tmax: end of an equidistant grid of m intervals of length tmax / (m - 1) (one phase: one interval (0, tmax]),
   # or the m grid points themselves, i.e. the right ends of the intervals
   if (length(tmax) == 1) {
-    Delta <- tmax / max(m - 1, 1)
+    Delta <- rep(tmax / max(m - 1, 1), m)
   } else {
     if (length(tmax) != m) stop("A grid needs one point for each entry of dm.")
     Delta <- diff(c(0, tmax)) # length of each interval
   }
 
-  Fm <- cumsum(c(0, dm[-m]))
-  ci <- max2(dm, eps) / (1 - Fm + eps / 2)
-  cim <- max2(1 - ci, 0)
-  dH_k <- -log(max2(cim, eps))
+  # hazard increments H(t_k) - H(t_{k-1}) from interval probabilities F(t_k) - F(t_{k-1})
+  probs_to_hazards <- function(dm) {
+    Fm <- cumsum(c(0, dm[-m]))
+    ci <- max2(dm, eps) / (1 - Fm + eps / 2) # discrete hazards
+    -log(max2(1 - ci, eps))
+  }
 
-  pi_k <- -expm1(-dH_k)
-  hbar_k <- dH_k / Delta
-  lambda_k <- hbar_k / pi_k
-  prog_rate_k <- (1 - pi_k[-m]) * lambda_k[-m]
+  # sub-generator B and exit rates from the hazard increments
+  subgen <- function(dH_k) {
+    pi_k <- -expm1(-dH_k)
+    hbar_k <- dH_k / Delta
+    lambda_k <- hbar_k / pi_k
+    prog_rate_k <- (1 - pi_k[-m]) * lambda_k[-m]
+    B <- matrix(0, m, m)
+    diag(B) <- -(c(prog_rate_k, 0) + hbar_k)
+    if (m > 1) B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
+    list(B = B, exit = hbar_k)
+  }
 
-  B <- matrix(0, m, m)
-  diag(B) <- -(c(prog_rate_k, 0) + hbar_k)
-  if (m > 1) B[cbind(1:(m - 1), 2:m)] <- prog_rate_k
+  dH <- probs_to_hazards(dm) # hazard increments of the dwell-time distribution
+  ph <- subgen(dH)
+  if (m == 1) return(ph) # exponential, already exact
 
-  list(B = B, exit = hbar_k)
+  # correction: input hazard increments whose phase type has the hazard increments dH
+  dH_input <- dH
+  for (r in seq_len(iters)) {
+    dH_ph <- probs_to_hazards(diff(c(0, phasetype_cdf(ph$B, Delta)))) # hazard increments of the current phase type
+    dH_input <- dH_input * dH / dH_ph
+    dH_input <- min2(max2(dH_input, eps), -log(eps)) # for numerical stability
+    ph <- subgen(dH_input)
+  }
+  ph
+}
+
+# CDF F(t) = 1 - alpha exp(B t) 1 of a phase type starting in the first phase,
+# at the grid points with intervals of length Delta
+phasetype_cdf <- function(B, Delta) {
+  "[<-" <- ADoverload("[<-")
+  m <- nrow(B)
+  ad <- ad_context()
+  probs <- matrix(c(1, rep(0, m - 1)), ncol = 1) # probabilities of the phases at the current grid point
+  cdf <- numeric(m)
+  for (k in 1:m) {
+    if (ad) {
+      probs <- RTMB::expAv(as(AD(B) * Delta[k], "sparseMatrix"), probs, transpose = TRUE, tol = 1e-14)
+    } else { # expAv() is slow without AD
+      if (k == 1 || Delta[k] != Delta[k - 1]) step <- t(as.matrix(Matrix::expm(B * Delta[k])))
+      probs <- step %*% probs
+    }
+    cdf[k] <- 1 - sum(probs)
+  }
+  cdf
 }
 
 

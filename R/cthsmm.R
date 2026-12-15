@@ -21,7 +21,7 @@
 # - exact[t]: absorption observed exactly at observation t
 # - allprobs, shift, start, end, trackID: as in prepare_forward()
 prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, delta = NULL,
-                           exact = NULL, logspace = FALSE, eps = 1e-10){
+                           exact = NULL, logspace = FALSE, eps = 1e-10, iters = 5){
   "c" <- ADoverload("c")
 
   if(!is.matrix(allprobs)) stop("allprobs needs to be a matrix of dimension c(nObs, nStates + nAbs).")
@@ -78,7 +78,7 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
 
   ## generator of the chain and initial distribution
   m <- vapply(dm, length, 1L)
-  Q <- generator_cthsmm(omega, dm, tmax, eps = eps)
+  Q <- generator_cthsmm(omega, dm, tmax, eps = eps, iters = iters)
   absorbing_M <- sum(m) + seq_len(nAbs)
   Qabs <- as.matrix(Q[, absorbing_M, drop = FALSE])
   delta <- cthsmm_delta(delta, Q, m, nAbs, tracks$nTracks)
@@ -97,7 +97,7 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
 
 # REPORT quantities of the forward algorithm (with these names), as report_hsmm() in discrete time
 # dm, omega, allprobs, timediff, tmax and trackID as passed by the user (allprobs not on the log scale)
-report_cthsmm <- function(inp, dm, omega, allprobs, timediff, tmax, trackID = NULL, eps = 1e-10){
+report_cthsmm <- function(inp, dm, omega, allprobs, timediff, tmax, trackID = NULL, eps = 1e-10, iters = 5){
   delta <- inp$delta # of all M states
   Ni <- vapply(dm, length, 1L) # numbers of phases
   type <- "homogeneous"
@@ -110,6 +110,7 @@ report_cthsmm <- function(inp, dm, omega, allprobs, timediff, tmax, trackID = NU
   REPORT(timediff)
   REPORT(allprobs)
   REPORT(eps)
+  REPORT(iters)
   if(!is.null(trackID)) REPORT(trackID)
   if(any(inp$exact)) {
     exact <- inp$exact
@@ -218,7 +219,7 @@ cthsmm_decoding_input <- function(mod){
   nTrans <- length(mod$dm)
   # any given delta: it is replaced below, so the stationary one is not needed
   inp <- prepare_cthsmm(mod$dm, mod$omega, mod$allprobs, mod$timediff, mod$tmax, mod$trackID,
-                        delta = rep(1 / nTrans, nTrans), exact = mod$exact, eps = mod$eps)
+                        delta = rep(1 / nTrans, nTrans), exact = mod$exact, eps = mod$eps, iters = mod$iters)
   inp$delta <- mod$delta
   inp$cthsmm <- TRUE
   inp
@@ -296,8 +297,10 @@ cthsmm_summary <- function(mod, states){
   dimnames(omega) <- list(states[seq_len(nTrans)], states)
 
   # mean dwell time of the phase type: alpha (-B)^-1 1, starting in the first phase
+  Q <- generator_cthsmm(omega, mod$dm, tmax, eps = mod$eps, iters = mod$iters)
+  state <- rep(seq_len(nTrans), mod$Ni) # state of each phase
   dwell <- sapply(seq_len(nTrans), function(i) {
-    B <- as.matrix(coxian_ph(mod$dm[[i]], tmax[[i]], mod$eps)$B)
+    B <- as.matrix(Q[which(state == i), which(state == i), drop = FALSE])
     sum(solve(-B)[1, ])
   })
   names(dwell) <- states[seq_len(nTrans)]
@@ -305,8 +308,7 @@ cthsmm_summary <- function(mod, states){
   out <- list(omega = omega, dwell = dwell)
   if(length(states) == nTrans) {
     # stationary distribution of the chain, summed over the phases of each state
-    stationary <- stationary_ct(generator_cthsmm(omega, mod$dm, tmax, eps = mod$eps))
-    out$stationary <- setNames(as.vector(rowsum(as.vector(stationary), rep(seq_len(nTrans), mod$Ni))), states)
+    out$stationary <- setNames(as.vector(rowsum(as.vector(stationary_ct(Q)), state)), states)
   }
   out
 }

@@ -13,12 +13,27 @@ ref_grid_dm <- function(cdf, m, tmax) {
 
 # Coxian phase type of one state: sub-generator B (m x m) and exit rates h (length m)
 # tmax: end of the equidistant grid, or the m grid points (right ends of the intervals)
-ref_coxian <- function(d, tmax) {
+# iters: corrections of the cumulative hazard increments, such that the CDF of the phase type matches d on the grid
+ref_coxian <- function(d, tmax, iters = 0) {
   m <- length(d)
-  delta <- if(length(tmax) == 1) tmax / max(m - 1, 1) else diff(c(0, tmax)) # one phase: one interval (0, tmax]
-  F_before <- c(0, cumsum(d))[1:m]  # F_i((k - 1) delta)
-  c_k <- d / (1 - F_before)         # hazard of interval k
-  h <- -log(1 - c_k) / delta        # constant hazard rate within interval k
+  delta <- if(length(tmax) == 1) rep(tmax / max(m - 1, 1), m) else diff(c(0, tmax)) # one phase: one interval (0, tmax]
+  cdf <- cumsum(d)
+  dH <- -diff(log(1 - c(0, cdf)))     # increments of the cumulative hazard H = -log(1 - F)
+  ph <- ref_coxian_hazard(dH, delta)
+  input <- dH
+  for(r in seq_len(iters)) {
+    survival <- sapply(cumsum(delta), function(t) sum(as.matrix(Matrix::expm(ph$B * t))[1, ]))
+    input <- input * dH / -diff(log(c(1, survival)))
+    ph <- ref_coxian_hazard(input, delta)
+  }
+  ph
+}
+
+# the same for given increments of the cumulative hazard
+ref_coxian_hazard <- function(dH, delta) {
+  m <- length(dH)
+  c_k <- 1 - exp(-dH)               # hazard of interval k
+  h <- dH / delta                   # constant hazard rate within interval k
   lambda <- h / c_k                 # rate of leaving phase k
   B <- matrix(0, m, m)
   for(k in seq_len(m - 1)) {
@@ -31,7 +46,8 @@ ref_coxian <- function(d, tmax) {
 
 # generator of the approximating chain (M x M), with nAbs absorbing states as the last states
 # omega: nStates x (nStates + nAbs), ending stays enter the first phase of another state
-ref_Q <- function(omega, dm, tmax) {
+# iters: as the default of forward_cthsmm() and generator_cthsmm()
+ref_Q <- function(omega, dm, tmax, iters = 5) {
   N <- length(dm)
   nAbs <- ncol(omega) - N
   m <- lengths(dm)
@@ -39,7 +55,7 @@ ref_Q <- function(omega, dm, tmax) {
   M <- sum(m) + nAbs
   Q <- matrix(0, M, M)
   for(i in 1:N) {
-    ph <- ref_coxian(dm[[i]], if(is.list(tmax)) tmax[[i]] else tmax[i])
+    ph <- ref_coxian(dm[[i]], if(is.list(tmax)) tmax[[i]] else tmax[i], iters)
     rows <- first[i] + 1:m[i] - 1
     Q[rows, rows] <- ph$B
     for(j in setdiff(1:N, i)) Q[rows, first[j]] <- omega[i, j] * ph$h

@@ -127,6 +127,16 @@ test_that("iters of generator_cthsmm, forward_cthsmm and the model object", {
   expect_close(stateprobs(mod), ref_stateprobs_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct, state_ct))
 })
 
+test_that("forward_cthsmm: warning if there are too few phases", {
+  # sd = 0.28 mean cannot be reached with 10 phases
+  tmax <- qgamma2(0.99, 4.5, 0.28 * 4.5)
+  dm <- function(m) list(ref_grid_dm(function(x) pgamma2(x, 4.5, 0.28 * 4.5), m, tmax), dm_ct[[2]])
+  f <- function(m, ...) forward_cthsmm(dm(m), omega_ct, P_ct, timediff_ct[-1], c(tmax, tmax_ct[2]), report = FALSE, ...)
+  expect_warning(f(10), "state 1 is not approximated well by 10 phases")
+  expect_silent(f(40))
+  expect_silent(f(10, iters = 0)) # no correction, no check
+})
+
 # ---- forward algorithm ----
 
 test_that("forward_cthsmm matches the forward algorithm with dense matrix exponentials", {

@@ -79,6 +79,7 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
   ## generator of the chain and initial distribution
   m <- vapply(dm, length, 1L)
   Q <- generator_cthsmm(omega, dm, tmax, eps = eps, iters = iters)
+  if(!ad_context() && iters > 0) check_phases(Q, dm, tmax)
   absorbing_M <- sum(m) + seq_len(nAbs)
   Qabs <- as.matrix(Q[, absorbing_M, drop = FALSE])
   delta <- cthsmm_delta(delta, Q, m, nAbs, tracks$nTracks)
@@ -93,6 +94,24 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
        timediff = timediff, exact = exact,
        allprobs = scaled$allprobs, shift = scaled$shift,
        start = tracks$start, end = tracks$end, trackID = tracks$trackID)
+}
+
+# With too few phases, the correction cannot reach concentrated dwell-time distributions (and can make the
+# approximation worse), so warn if the CDF of a phase type is far from the one of dm on the grid (only without AD)
+check_phases <- function(Q, dm, tmax, limit = 0.05){
+  last <- cumsum(vapply(dm, length, 1L)) # last phase of each state
+  for(i in seq_along(dm)) {
+    m <- length(dm[[i]])
+    if(m == 1) next # exponential
+    phases <- last[i] - m + 1:m
+    grid <- if(is.list(tmax)) tmax[[i]] else 1:m * rep_len(tmax, length(dm))[i] / (m - 1)
+    cdf <- phasetype_cdf(as.matrix(Q[phases, phases]), diff(c(0, grid)))
+    error <- max(abs(cdf - cumsum(dm[[i]])))
+    if(error > limit) {
+      warning("The dwell-time distribution of state ", i, " is not approximated well by ", m, " phases: the CDFs differ ",
+              "by up to ", round(error, 2), ". Use more phases, i.e. a longer vector in dm.", call. = FALSE)
+    }
+  }
 }
 
 # REPORT quantities of the forward algorithm (with these names), as report_hsmm() in discrete time

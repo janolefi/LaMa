@@ -1115,7 +1115,7 @@ generator_inhom <- function(
 #' @param tmax start of the exponential tail, i.e. the end of the equidistant grid: a vector of length \code{nStates}, or a single value used for all states.
 #' Alternatively, a list with the grid points of each state, i.e. the right ends \eqn{t_1 < \dots < t_{m_i}} of the intervals, one per entry of \code{dm}, for grids that are not equidistant.
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
-#' @param iters number of fixed-point iterations correcting the Coxian approximation, such that its CDF matches the dwell-time CDF on the grid. \code{0} gives the uncorrected approximation. The correction needs enough phases (about 20 or more, and more for concentrated distributions).
+#' @param iters number of fixed-point iterations correcting the Coxian approximation, such that its CDF matches the dwell-time CDF on the grid. \code{0} gives the uncorrected approximation. The correction needs enough phases (about 20 or more, and more for concentrated distributions). With too few, it can make the approximation worse, and \code{\link{forward_cthsmm}} gives a warning.
 #'
 #' @return extended-state-space generator matrix of the approximating continuous-time HMM
 #' @export

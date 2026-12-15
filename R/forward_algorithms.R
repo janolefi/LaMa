@@ -825,7 +825,8 @@ forward_hsmm <- function(dm, omega, allprobs,
 #' Contains the transition probabilities given that the current state is left. Hence, the diagonal elements need to be zero and the rows need to sum to one. Can be constructed using \code{\link{tpm_switch}} if there are no absorbing states.
 #' @param allprobs matrix of state-dependent probabilities/ density values of dimension \code{c(nObs, nStates + nAbs)} which will automatically be converted to the appropriate dimension. The columns of absorbing states are 1 where the absorbing state is observed and 0 otherwise.
 #' @param timediff time differences between consecutive observations, of length \code{nObs-1}, or of length \code{nObs}, where the entries at the first observation of each track are ignored.
-#' @param tmax start of the exponential tail, i.e. the time at which the constant-hazard tail starts.  A vector of length \code{nStates} or a single value for all states, see \code{\link{generator_cthsmm}}.
+#' @param tmax start of the exponential tail, i.e. the time at which the constant-hazard tail starts.  A vector of length \code{nStates} or a single value for all states,
+#' or a list with the grid points of each state for grids that are not equidistant, see \code{\link{generator_cthsmm}}.
 #' @param trackID optional vector of length \code{nObs} containing IDs
 #'
 #' If provided, the total log-likelihood will be the sum of each track's likelihood contribution.

@@ -230,6 +230,37 @@ test_that("forward_cthsmm: warning if dm holds all the remaining probability", {
   expect_silent(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE))
 })
 
+test_that("grids that are not equidistant, given by their points", {
+  # the points of the equidistant grid give the same result as tmax
+  points <- lapply(1:2, function(i) 1:m_ct[i] * tmax_ct[i] / (m_ct[i] - 1))
+  expect_equal(forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], points, report = FALSE),
+               forward_cthsmm(dm_ct, omega_ct, P_ct, timediff_ct[-1], tmax_ct, report = FALSE))
+  # short intervals first, longer ones later
+  points <- lapply(1:2, function(i) cumsum(seq(0.2, 1, length.out = m_ct[i])))
+  dm <- lapply(1:2, function(i) diff(c(0, pweibull(points[[i]], shape_ct[i], scale_ct[i]))))
+  ph <- coxian_ph(dm[[1]], points[[1]])
+  ref <- ref_coxian(dm[[1]], points[[1]])
+  expect_close(as.matrix(ph$B), ref$B)
+  expect_close(ph$exit, ref$h)
+  # expected time in each interval is exact, now with different lengths
+  lambda <- -diag(as.matrix(ph$B))
+  k <- 1:(m_ct[1] - 1)
+  expect_close(1 / lambda[k], ((1 - exp(-ph$exit * diff(c(0, points[[1]])))) / ph$exit)[k])
+  Q <- ref_Q(omega_ct, dm, points)
+  expect_close(forward_cthsmm(dm, omega_ct, P_ct, timediff_ct[-1], points, report = FALSE),
+               ref_forward_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct))
+  # summary and state probabilities with such a grid
+  nll <- function(par) -forward_cthsmm(dm, omega_ct + 0 * par$x, P_ct, timediff_ct[-1], points)
+  mod <- lama(RTMB::MakeADFun(nll, list(x = 0), silent = TRUE))
+  expect_close(summary(mod)$dwell, sapply(1:2, function(i) sum(solve(-ref_coxian(dm[[i]], points[[i]])$B)[1, ])))
+  expect_close(stateprobs(mod), ref_stateprobs_ct(ref_stationary_ct(Q), Q, P_ct[, state_ct], timediff_ct, state_ct))
+  # checks
+  expect_error(forward_cthsmm(dm, omega_ct, P_ct, timediff_ct[-1], list(points[[1]], points[[2]][-1]), report = FALSE),
+               "one increasing, positive point")
+  expect_error(forward_cthsmm(dm, omega_ct, P_ct, timediff_ct[-1], list(rev(points[[1]]), points[[2]]), report = FALSE),
+               "one increasing, positive point")
+})
+
 # ---- model objects ----
 
 # model object with Weibull shapes as parameters, other arguments for forward_cthsmm()

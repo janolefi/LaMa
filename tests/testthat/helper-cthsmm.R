@@ -12,9 +12,10 @@ ref_grid_dm <- function(cdf, m, tmax) {
 }
 
 # Coxian phase type of one state: sub-generator B (m x m) and exit rates h (length m)
+# tmax: end of the equidistant grid, or the m grid points (right ends of the intervals)
 ref_coxian <- function(d, tmax) {
   m <- length(d)
-  delta <- tmax / max(m - 1, 1)      # one phase: one interval (0, tmax]
+  delta <- if(length(tmax) == 1) tmax / max(m - 1, 1) else diff(c(0, tmax)) # one phase: one interval (0, tmax]
   F_before <- c(0, cumsum(d))[1:m]  # F_i((k - 1) delta)
   c_k <- d / (1 - F_before)         # hazard of interval k
   h <- -log(1 - c_k) / delta        # constant hazard rate within interval k
@@ -38,7 +39,7 @@ ref_Q <- function(omega, dm, tmax) {
   M <- sum(m) + nAbs
   Q <- matrix(0, M, M)
   for(i in 1:N) {
-    ph <- ref_coxian(dm[[i]], tmax[i])
+    ph <- ref_coxian(dm[[i]], if(is.list(tmax)) tmax[[i]] else tmax[i])
     rows <- first[i] + 1:m[i] - 1
     Q[rows, rows] <- ph$B
     for(j in setdiff(1:N, i)) Q[rows, first[j]] <- omega[i, j] * ph$h

@@ -41,7 +41,14 @@ prepare_cthsmm <- function(dm, omega, allprobs, timediff, tmax, trackID = NULL, 
   }
   omega <- omega[seq_len(nTrans), , drop = FALSE] # rows of the absorbing states are not used
   check_omega(omega[, seq_len(nTrans), drop = FALSE])
-  if(!length(tmax) %in% c(1, nTrans)) stop("tmax must have length 1 or nStates.")
+  if(!length(tmax) %in% c(1, nTrans)) stop("tmax must have length 1 or nStates, or be a list with the grid of each state.")
+  if(is.list(tmax) && !inherits(tmax[[1]], "advector")) {
+    for(i in seq_len(nTrans)) {
+      if(length(tmax[[i]]) != length(dm[[i]]) || any(diff(c(0, tmax[[i]])) <= 0)) {
+        stop("The grid of state ", i, " must have one increasing, positive point for each entry of dm.")
+      }
+    }
+  }
   # the last entry of dm is one interval, not all the remaining mass (only checkable without AD)
   if(!ad_context()) {
     full <- which(vapply(dm, function(d) sum(d) > 1 - 1e-8, TRUE))
@@ -284,13 +291,13 @@ stateprobs_cthsmm <- function(inp, forecast = FALSE, tol = 1e-10){
 # states: names of all states, transient and absorbing
 cthsmm_summary <- function(mod, states){
   nTrans <- length(mod$dm)
-  tmax <- rep_len(mod$tmax, nTrans)
+  tmax <- if(is.list(mod$tmax)) mod$tmax else rep_len(mod$tmax, nTrans) # end of the grid, or its points
   omega <- mod$omega[seq_len(nTrans), , drop = FALSE]
   dimnames(omega) <- list(states[seq_len(nTrans)], states)
 
   # mean dwell time of the phase type: alpha (-B)^-1 1, starting in the first phase
   dwell <- sapply(seq_len(nTrans), function(i) {
-    B <- as.matrix(coxian_ph(mod$dm[[i]], tmax[i], mod$eps)$B)
+    B <- as.matrix(coxian_ph(mod$dm[[i]], tmax[[i]], mod$eps)$B)
     sum(solve(-B)[1, ])
   })
   names(dwell) <- states[seq_len(nTrans)]

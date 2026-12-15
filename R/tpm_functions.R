@@ -1113,6 +1113,7 @@ generator_inhom <- function(
 #' The last entry is the probability of the interval after \eqn{t_{\max, i}}, not all the remaining probability: its hazard continues as an exponential tail.
 #' A single entry gives an exponential dwell time, whose rate \eqn{-\log(1 - d)/t_{\max, i}} matches the probability \eqn{d} of leaving within \eqn{t_{\max, i}}, e.g. \code{pexp(tmax, rate)}.
 #' @param tmax start of the exponential tail, i.e. the end of the equidistant grid: a vector of length \code{nStates}, or a single value used for all states.
+#' Alternatively, a list with the grid points of each state, i.e. the right ends \eqn{t_1 < \dots < t_{m_i}} of the intervals, one per entry of \code{dm}, for grids that are not equidistant.
 #' @param eps small value to avoid numerical issues in the approximating generator matrix construction. Usually, this should not be changed.
 #'
 #' @return extended-state-space generator matrix of the approximating continuous-time HMM
@@ -1142,7 +1143,7 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
   N <- length(dm)
   nAbs <- ncol(omega) - N
   if (nAbs < 0 || nrow(omega) != N) stop("omega needs dimension c(nStates, nStates + nAbs).")
-  if (length(tmax) == 1) tmax <- rep(tmax, N)
+  if (!is.list(tmax) && length(tmax) == 1) tmax <- rep(tmax, N)
 
   agsizes <- vapply(dm, length, 1L)
   M <- sum(agsizes) + nAbs
@@ -1151,7 +1152,8 @@ generator_cthsmm <- function(omega, dm, tmax, eps = 1e-10) {
   Q <- AD(Matrix::Matrix(0, M, M))
   for (i in 1:N) {
     idx_i <- (starts[i] + 1):starts[i + 1]
-    ph <- coxian_ph(dm[[i]], tmax[i], eps)
+    grid_i <- if (is.list(tmax)) tmax[[i]] else tmax[i] # end of the grid, or all its points
+    ph <- coxian_ph(dm[[i]], grid_i, eps)
     Q[idx_i, idx_i] <- ph$B
     for (j in setdiff(1:N, i)) Q[idx_i, starts[j] + 1] <- omega[i, j] * ph$exit
     for (a in seq_len(nAbs)) Q[idx_i, sum(agsizes) + a] <- omega[i, N + a] * ph$exit
@@ -1168,8 +1170,14 @@ coxian_ph <- function(dm, tmax, eps = 1e-10) {
   "diag<-" <- ADoverload("diag<-")
 
   m <- length(dm)
-  # grid of m intervals of length tmax / (m - 1); one phase: one interval (0, tmax] and an exponential dwell time
-  Delta <- tmax / max(m - 1, 1)
+  # tmax: end of an equidistant grid of m intervals of length tmax / (m - 1) (one phase: one interval (0, tmax]),
+  # or the m grid points themselves, i.e. the right ends of the intervals
+  if (length(tmax) == 1) {
+    Delta <- tmax / max(m - 1, 1)
+  } else {
+    if (length(tmax) != m) stop("A grid needs one point for each entry of dm.")
+    Delta <- diff(c(0, tmax)) # length of each interval
+  }
 
   Fm <- cumsum(c(0, dm[-m]))
   ci <- max2(dm, eps) / (1 - Fm + eps / 2)

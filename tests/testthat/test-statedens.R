@@ -76,14 +76,32 @@ test_that("stream_curves(): weighted densities add up to the marginal", {
   st <- get_streams(mod_sd)
   for(w in list("stateprobs", "viterbi", "stationary", c(0.5, 0.5))) {
     W <- state_weights(mod_sd, w)
-    cv <- stream_curves(st$step, W)
+    cv <- stream_curves(st$step, W, P = stateprobs(mod_sd))
     expect_equal(sum(cv$weights), 1)
-    expect_equal(sum(rowSums(cv$density)) * diff(cv$x[1:2]), 1, tolerance = 0.01) # integrates to ~1
+    y <- rowSums(cv$density)
+    expect_equal(sum(diff(cv$x) * (y[-1] + y[-length(y)]) / 2), 1, tolerance = 0.01) # integrates to ~1
   }
   # parameters per observation: same as constant ones repeated
   st2 <- st$step
   st2$pars[[1]] <- matrix(st2$pars[[1]], 300, 2, byrow = TRUE)
   expect_equal(stream_curves(st2, W)$density, stream_curves(st$step, W)$density)
+})
+
+test_that("stream_curves(): the grid covers narrow densities", {
+  # state 1 is much narrower than the range of the data
+  set.seed(1)
+  s <- rep(1:2, c(300, 700))
+  x <- rnorm(1000, c(50, 200)[s], c(0.2, 50)[s])
+  st <- list(x = x, name = "dnorm", dens = dnorm, pars = list(c(50, 200), c(0.2, 50)), nStates = 2)
+  P <- outer(s, 1:2, "==") * 1
+  W <- matrix(c(0.3, 0.7), 1000, 2, byrow = TRUE) # the same for all observations, as for weights = "stationary"
+  cv <- stream_curves(st, W, P = P)
+  expect_equal(max(cv$density[, 1]), 0.3 * dnorm(0, 0, 0.2), tolerance = 0.01)
+  expect_equal(range(cv$x), range(x))
+  expect_false(is.unsorted(cv$x, strictly = TRUE))
+  # only the plotted range, and states without observations do not matter
+  expect_equal(range(stream_curves(st, W, xlim = c(49, 51), P = P)$x), c(49, 51))
+  expect_length(stream_curves(st, W, P = cbind(rep(1, 1000), 0))$x, 200)
 })
 
 test_that("get_streams(): only if allprobs is the product of the streams", {

@@ -32,17 +32,32 @@ state_weights <- function(mod, weights) {
          stop("weights must be \"stateprobs\", \"viterbi\", \"stationary\" or a vector of length nStates."))
 }
 
+# grid for the density curves: n points on the range r, and n on the range of each state (0.1% to 99.9%
+# quantile of x, weighted by the state probabilities P), such that narrow densities are also smooth
+curve_grid <- function(x, P, r, n) {
+  grid <- seq(r[1], r[2], length.out = n)
+  o <- order(x)
+  for(j in 1:ncol(P)) {
+    cdf <- cumsum(P[o, j]) / sum(P[, j])
+    xj <- x[o][which(cdf > 0.001 & cdf < 0.999)] # empty if state j has no observations
+    if(length(xj) > 1) grid <- c(grid, seq(min(xj), max(xj), length.out = n))
+  }
+  sort(unique(grid[grid >= r[1] & grid <= r[2]]))
+}
+
 # weighted state-dependent densities of stream st on a grid: column j is the mean over the observed rows
 # of p_tj f_j(x; theta_tj), so the columns add up to the fitted marginal density
-stream_curves <- function(st, W, n = 200, xlim = NULL) {
+# P are the state probabilities that locate the states for the grid
+stream_curves <- function(st, W, n = 100, xlim = NULL, P = W) {
   obs <- which(!is.na(st$x) & !is.na(rowSums(W))) # HSMMs have no weights for the observations they do not use
   W <- W[obs, , drop = FALSE]
+  P <- P[obs, , drop = FALSE]
   fam <- sub("^d", "", st$name)
   discrete <- fam %in% .discrete_fams
   circular <- fam %in% c("vm", "wrpcauchy")
-  r <- range(st$x[obs])
+  r <- if(circular) c(-pi, pi) else range(st$x[obs])
   if(!is.null(xlim) && !circular) r <- if(discrete) c(ceiling(xlim[1]), floor(xlim[2])) else xlim # grid on the plotted range
-  x <- if(discrete) r[1]:r[2] else if(circular) seq(-pi, pi, length.out = n) else seq(r[1], r[2], length.out = n)
+  x <- if(discrete) r[1]:r[2] else curve_grid(st$x[obs], P, r, n)
 
   dens <- sapply(1:st$nStates, function(j) {
     pj <- state_pars(st$pars, j, obs)
@@ -55,7 +70,7 @@ stream_curves <- function(st, W, n = 200, xlim = NULL) {
 }
 
 # histogram of each stream with the weighted state-dependent densities and their sum, in the style of the vignettes
-plot_statedens <- function(mod, stream = NULL, weights = "stateprobs", col = NULL, lwd = 2, n = 200,
+plot_statedens <- function(mod, stream = NULL, weights = "stateprobs", col = NULL, lwd = 2, n = 100,
                            legend = "topright", ...) {
   st <- get_streams(mod)
   if(is.null(stream)) stream <- names(st)
@@ -63,6 +78,7 @@ plot_statedens <- function(mod, stream = NULL, weights = "stateprobs", col = NUL
   N <- ncol(mod$allprobs)
   if(is.null(col)) col <- LaMaColors(N)
   W <- state_weights(mod, weights)
+  P <- stateprobs(mod) # for the grid, as W can be the same for all observations
 
   # one panel per stream, unless the user has set par(mfrow)
   if(length(stream) > 1 && all(par("mfrow") == 1)) {
@@ -71,7 +87,7 @@ plot_statedens <- function(mod, stream = NULL, weights = "stateprobs", col = NUL
   }
 
   out <- lapply(setNames(stream, stream), function(s) {
-    cv <- stream_curves(st[[s]], W, n, list(...)$xlim)
+    cv <- stream_curves(st[[s]], W, n, list(...)$xlim, P)
     total <- rowSums(cv$density)
 
     # histogram, arguments in ... replace the defaults

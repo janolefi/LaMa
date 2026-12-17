@@ -121,7 +121,8 @@ print.LaMaModel <- function(x, ...) {
 #'   (averaged over tracks, or over the cycle for periodic models), or a vector of length \code{nStates}}
 #'   \item{\code{col}}{colours of the states, defaults to \code{\link{LaMaColors}}}
 #'   \item{\code{lwd}}{line width}
-#'   \item{\code{n}}{number of grid points for continuous distributions}
+#'   \item{\code{n}}{number of grid points for continuous distributions (default 100): \code{n} on the whole range,
+#'   and \code{n} more on the range of each state, such that narrow densities are also smooth}
 #'   \item{\code{legend}}{position of the legend, e.g. \code{"topright"} (default), or \code{FALSE} for none}
 #'   \item{\dots}{arguments passed to \code{plot()} of the histogram, e.g. \code{breaks}, \code{main}, \code{xlab}, \code{xlim}, \code{ylim} or \code{border}}
 #' }

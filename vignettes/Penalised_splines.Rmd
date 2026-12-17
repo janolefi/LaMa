@@ -213,7 +213,7 @@ opt = nlminb(obj$par, obj$fn, obj$gr)
 mod = lama(obj)
 
 # visualising the results
-plot(mod, type = "statedens", weights = "stationary", breaks = 50, n = 500,
+plot(mod, type = "statedens", weights = "stationary", breaks = 50,
      xlab = "log(ODBA)")
 ```
 

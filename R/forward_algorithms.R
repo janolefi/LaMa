@@ -430,83 +430,102 @@ run_forward <- function(inp, ad = NULL){
   as.numeric(l + wsum(inp$shift))
 }
 
-# Tape of m forward steps. Taping is slow, as each operation in R takes time, but calling a tape
-# inside another one only copies its operations. So forward_ad() tapes a few steps once and then
-# calls this tape along the time series. The final tape is the same as when taping each step.
-# - input: phi, the entries nz of Gamma (nG slices, either one for all steps or one per step),
-#   and m rows of allprobs
-# - output: phi after the m steps and the normalising sum of each step
+# Tape of m forward steps, used by forward_ad()
+#
+# Taping is slow, as each operation in R takes time, but calling a tape inside another one only
+# copies its operations. So forward_ad() tapes a few steps once and then calls this tape along the
+# time series. The final tape is the same as when taping each step.
+#
+# m: number of steps
+# nz: positions of the entries of Gamma that are not always zero (see forward_ad())
+# nG: number of slices of Gamma, either 1 (same for all steps) or m (one per step)
+#
+# The input of a tape is one long vector, here x = (phi, entries nz of Gamma, m rows of allprobs)
+# The output is (phi after the m steps, normalising sum of each step)
 tape_steps <- function(m, nStates, nz, nG) {
+  # positions of Gamma and allprobs in x (phi comes first)
   iGamma <- nStates + seq_len(length(nz) * nG)
   iProbs <- nStates + length(iGamma) + seq_len(m * nStates)
 
   MakeTape(function(x) {
-    "[<-" <- ADoverload("[<-")
-    "c" <- ADoverload("c")
+    # split x into its three parts
+    phi <- matrix(x[1:nStates], nrow = 1)     # forward variable before the first step
+    Gamma_nz <- matrix(x[iGamma], ncol = nG)  # one column per slice
+    allprobs <- matrix(x[iProbs], nrow = m)   # one row per step
 
-    phi <- matrix(x[1:nStates], nrow = 1)
-    Gamma_nz <- matrix(x[iGamma], ncol = nG)
-    allprobs <- matrix(x[iProbs], nrow = m)
+    # Transition matrix of the current step: starts with constant zeros, only the entries nz are
+    # filled below. RTMB drops products with constant zeros, so the other entries cost nothing
+    Gamma_t <- AD(matrix(0, nStates, nStates))
 
-    Gamma_t <- AD(matrix(0, nStates, nStates)) # entries that are not in nz stay zero
-    sums <- AD(numeric(m))
+    sums <- AD(numeric(m)) # normalising sums
     for(t in seq_len(m)) {
-      if(t <= nG) Gamma_t[nz] <- Gamma_nz[, t] # if nG = 1, only set in the first step
+      # time-varying (nG = m): new Gamma in each step, homogeneous (nG = 1): only set once
+      if(t <= nG) Gamma_t[nz] <- Gamma_nz[, t]
+
+      # usual forward step: move one step ahead, multiply with the densities and normalise
       foo <- (phi %*% Gamma_t) * allprobs[t, , drop = FALSE]
       sums[t] <- sum(foo)
       phi <- foo / sums[t]
     }
     c(phi, sums)
-  }, rep(0.5, nStates + length(iGamma) + length(iProbs)))
+  }, rep(0.5, nStates + length(iGamma) + length(iProbs))) # any values work, only used for taping
 }
 
 # forward algorithm in R, taped by RTMB for automatic differentiation
 # w: optional weights of the log-likelihood contributions (see run_forward())
 forward_ad <- function(inp, w = NULL){
-  "c" <- ADoverload("c")
 
   allprobs <- inp$allprobs
   bw <- inp$bw
   nStates <- ncol(allprobs)
   states <- seq_len(nStates)
 
-  # Gamma as matrix with one column per slice, without the entries that are zero in all slices
+  ## Gamma as matrix: one column per slice, one row per entry (column by column, as R stores it)
   homogeneous <- dim(inp$Gamma)[3] == 1
   Gamma <- matrix(inp$Gamma, nrow = nStates^2)
-  nz <- which(rowSums(!constant_zero(Gamma)) > 0)
+
+  # Only keep entries that are not a constant zero in at least one slice. Without this, models with
+  # many impossible transitions (e.g. tpm_hsmm()) would get much larger tapes
+  nz <- which(rowSums(!constant_zero(Gamma)) > 0) # positions in the transition matrix
   Gamma <- Gamma[nz, , drop = FALSE]
 
-  # Tapes of different numbers of steps, largest first
-  # If banded, blocks need bw - 1 steps (warm-up) and bw steps (likelihood)
+  ## Tapes of different numbers of steps, largest first
+  # - not banded: 100, 10 and 1 (bw = NULL drops out)
+  # - banded: also bw - 1 (warm-up of a block) and bw (likelihood of a block)
   sizes <- sort(unique(c(bw, bw - 1, 100, 10, 1)), decreasing = TRUE)
-  sizes <- sizes[sizes <= min(bw, max(inp$end - inp$start))] # longer ones are never used
+  # sizes longer than a block or the longest track (end - start steps) would never be used
+  sizes <- sizes[sizes <= min(bw, max(inp$end - inp$start))]
   tapes <- lapply(sizes, function(m) tape_steps(m, nStates, nz, if(homogeneous) 1 else m))
 
-  # Moves phi from time t to time end, always calling the largest tape that still fits
-  # returns phi and the normalising sums of t + 1, ..., end
+  ## Moves phi from time t to time end, always calling the largest tape that still fits
+  # e.g. 250 steps: 2 x 100 and 5 x 10
+  # returns phi at time end and the normalising sums of t + 1, ..., end
   run_steps <- function(phi, t, end) {
-    sums <- list(AD(numeric(0)))
+    sums <- list(AD(numeric(0))) # empty start, so that it also works without any step
     for(k in seq_along(sizes)) {
       while(t + sizes[k] <= end) {
-        ind <- t + seq_len(sizes[k])
-        Gamma_ind <- Gamma[, if(homogeneous) 1 else inp$gidx[ind]]
+        ind <- t + seq_len(sizes[k]) # phi belongs to time t, so the steps lead to t + 1, t + 2, ...
+        Gamma_ind <- Gamma[, if(homogeneous) 1 else inp$gidx[ind]] # slices for these steps
+
+        # input and output are in the order defined in tape_steps()
         out <- tapes[[k]](c(phi, Gamma_ind, allprobs[ind, ]))
         phi <- out[states]
         sums[[length(sums) + 1]] <- out[-states]
+
         t <- t + sizes[k]
       }
     }
     list(phi = phi, sums = do.call("c", sums))
   }
 
-  # log-likelihood contributions of the observations ind, weighted if w is given
+  ## Log-likelihood contributions of the observations ind, weighted if w is given
   lc <- function(sums, ind) if(is.null(w)) sum(log(sums)) else sum(w[ind] * log(sums))
 
   # Initialising log-likelihood at 0
   l <- 0
 
   for(i in seq_along(inp$start)) {
-    start <- inp$start[i]
+    start <- inp$start[i] # first and last observation of track i
     end <- inp$end[i]
 
     # Initialize forward algorithm
@@ -515,7 +534,7 @@ forward_ad <- function(inp, w = NULL){
     l <- l + lc(sumfoo, start)
 
     # Regular forward algorithm
-    # If banded, only runs first block
+    # last: last observation covered so far, i.e. the end of the track or, if banded, of the first block
     last <- if(is.null(bw)) end else min(start + bw - 1, end)
     steps <- run_steps(foo / sumfoo, start, last)
     l <- l + lc(steps$sums, start + seq_len(last - start))
@@ -529,12 +548,16 @@ forward_ad <- function(inp, w = NULL){
     #   - this way, blocks are independent after a time lag of 2 * bw (at most)
 
     # If banded, run this banded version below for remaining blocks
+    # (not banded: last is already the end of the track, so nothing happens here)
     while(last < end) {
-      t <- last + 1 # first observation of this block
-      last <- min(last + bw, end)
-      # updating forward variable to get good approximation
+      t <- last + 1               # first observation of this block
+      last <- min(last + bw, end) # last observation of this block, the last block can be shorter
+
+      # warm-up: restart at t - bw and run to t - 1 to get a good approximation of phi
+      # (the normalising sums of these observations already entered the likelihood, so only phi is used)
       foo <- allprobs[t - bw, ] / nStates
       phi <- run_steps(foo / sum(foo), t - bw, t - 1)$phi
+
       # computing likelihood of this block based on approx forward variable
       steps <- run_steps(phi, t - 1, last)
       l <- l + lc(steps$sums, t:last)

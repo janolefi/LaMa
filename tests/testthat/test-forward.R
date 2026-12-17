@@ -133,6 +133,92 @@ test_that("forward: banded approximation is close to exact, non-AD is exact", {
   expect_forward(function(ap, ...) forward(d_test, G1, ap, trackID = ID, bw = 60, report = FALSE, ...), lpb, ref)
 })
 
+# under AD, the forward steps are taped in pieces of different lengths (tape_steps())
+# tracks: no, 1, 9, 10, 11, 100 and 235 forward steps
+ID_long <- rep(1:7, c(1, 2, 10, 11, 12, 101, 236))
+n_long <- length(ID_long)
+lp_long <- local({
+  set.seed(3)
+  x <- rnorm(n_long, rep(c(0, 3), each = 7, length.out = n_long))
+  cbind(dnorm(x, 0, 1, log = TRUE), dnorm(x, 3, 1, log = TRUE))
+})
+Gt_long <- tpm(matrix(c(-2, -1, 1, -1), 2), cbind(sin(seq_len(n_long) / 10)))
+
+test_that("forward: tracks of different lengths, homogeneous and time-varying", {
+  expect_forward(function(ap, ...) forward(d_test, G1, ap, trackID = ID_long, report = FALSE, ...), lp_long,
+                 ref_forward(d_test, function(t, i) G1, lp_long, ID_long))
+  expect_forward(function(ap, ...) forward(d_test, Gt_long, ap, trackID = ID_long, report = FALSE, ...), lp_long,
+                 ref_forward(d_test, function(t, i) Gt_long[, , t], lp_long, ID_long))
+  expect_forward_grad(function(ap, ...) forward(d_test, Gt_long, ap, trackID = ID_long, report = FALSE, ...), lp_long,
+                      function(x) ref_forward(d_test, function(t, i) Gt_long[, , t], x, ID_long))
+})
+
+test_that("forward: banded approximation, homogeneous and time-varying", {
+  for(bw in c(2, 7, 12, 100, 150)) {
+    tape <- function(G) RTMB::MakeTape(function(x) {
+      forward(d_test, G, exp(matrix(x, n_long)), trackID = ID_long, bw = bw, report = FALSE)
+    }, as.vector(lp_long))
+    suppressWarnings({ # small bw
+      F1 <- tape(G1)
+      Ft <- tape(Gt_long)
+    })
+    expect_equal(F1(as.vector(lp_long)), ref_banded(d_test, function(t, i) G1, lp_long, ID_long, bw), tolerance = 1e-10)
+    expect_equal(Ft(as.vector(lp_long)), ref_banded(d_test, function(t, i) Gt_long[, , t], lp_long, ID_long, bw), tolerance = 1e-10)
+  }
+})
+
+test_that("forward: weights belong to the right observations", {
+  # weight 1 for the first observations only: likelihood of these observations
+  for(n in c(1, 60, 150, 236)) {
+    lp1 <- lp_long[ID_long == 7, ]
+    l <- forward_weighted(function(ap) forward(d_test, G1, ap, report = FALSE), lp1, as.numeric(seq_len(236) <= n))
+    expect_equal(l, ref_forward(d_test, function(t, i) G1, lp1[seq_len(n), , drop = FALSE]), tolerance = 1e-10)
+  }
+})
+
+test_that("forward: Hessian of random effects is banded with bw", {
+  n <- 150; bw <- 10
+  for(G in list(G1, Gt_long[, , seq_len(n)])) {
+    nll <- function(par) {
+      ap <- cbind(dnorm(par$u, 0, 1), dnorm(par$u, 3, 1))
+      -forward(d_test, G, ap, bw = bw, report = FALSE) - sum(dnorm(par$u, par$mu, 1, log = TRUE))
+    }
+    obj <- RTMB::MakeADFun(nll, list(mu = 0, u = rnorm(n)), random = "u", silent = TRUE)
+    H <- as.matrix(obj$env$spHess(obj$env$last.par, random = TRUE)) != 0
+    expect_equal(max(abs(row(H) - col(H))[H]), 2 * bw - 1)
+  }
+})
+
+test_that("forward: entries of Gamma that are always zero are not taped", {
+  old <- RTMB::TapeConfig()$matmul
+  on.exit(RTMB::TapeConfig(matmul = old))
+  RTMB::TapeConfig(matmul = "plain") # each product is one operation
+  # 8 states, only i -> i and i -> i + 1 are possible, K slices
+  N <- 8; n <- 250
+  ap <- matrix(runif(n * N), n)
+  stay <- diag(N) == 1
+  move <- stay[, c(N, 1:(N - 1))]
+  build <- function(p, K) {
+    "[<-" <- ADoverload("[<-")
+    G <- AD(array(0, c(N, N, K)))
+    for(k in seq_len(K)) {
+      Gk <- AD(matrix(0, N, N))
+      Gk[stay] <- p / k
+      Gk[move] <- 1 - p / k
+      G[, , k] <- Gk
+    }
+    G
+  }
+  for(K in c(1, n)) {
+    f <- function(p, ...) forward(rep(1, N) / N, build(p, K), ap, report = FALSE, ...)
+    tape <- RTMB::MakeTape(f, 0.5)
+    expect_equal(tape(0.7), f(0.7, ad = FALSE))
+    expect_equal(c(tape$jacobian(0.7)), (f(0.7 + 1e-5, ad = FALSE) - f(0.7 - 1e-5, ad = FALSE)) / 2e-5, tolerance = 1e-6)
+    # per step: 2 N products with Gamma instead of N^2, N with allprobs and at most N for phi
+    expect_lt(sum(tape$data.frame()$OpName == "MulOp"), 4.5 * N * n)
+  }
+})
+
 test_that("forward: gradients match finite differences", {
   ID <- rep(1:3, c(5, 8, 7)); tod <- rep(1:4, 5)
   Gp <- tpm_p(1:4, L = 4, beta = matrix(c(-1, -1, 0.5, 0.5, 0, 0), 2))

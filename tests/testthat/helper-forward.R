@@ -17,6 +17,27 @@ ref_forward <- function(delta, Gam, logP, trackID = rep(1, nrow(logP))) {
   l
 }
 
+# reference for the banded approximation (argument bw), same arguments as ref_forward():
+# exact in the first bw observations of a track, then in blocks of bw observations,
+# each restarted from the uniform distribution bw observations earlier
+ref_banded <- function(delta, Gam, logP, trackID = rep(1, nrow(logP)), bw) {
+  unif <- rep(1, ncol(logP)) / ncol(logP)
+  uID <- unique(trackID)
+  l <- 0
+  for(i in seq_along(uID)) {
+    ind <- which(trackID == uID[i])
+    part <- function(d, j) ref_forward(d, function(t, k) Gam(ind[j][t], i), logP[ind[j], , drop = FALSE])
+    n <- length(ind)
+    l <- l + part(delta, 1:min(bw, n))
+    for(start in seq_len(n)[seq_len(n) > bw & seq_len(n) %% bw == 1]) {
+      warmup <- (start - bw):(start - 1)
+      block <- start:min(start + bw - 1, n)
+      l <- l + part(unif, c(warmup, block)) - part(unif, warmup)
+    }
+  }
+  l
+}
+
 # compare AD path (taped R code) and non-AD path (C++) of f with ref
 # f(allprobs, ...) calls a forward function and passes ... on (ad = TRUE/FALSE)
 expect_forward <- function(f, logP, ref, logspace = FALSE, tolerance = 1e-10) {

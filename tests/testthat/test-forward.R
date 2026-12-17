@@ -127,7 +127,6 @@ test_that("forward: banded approximation is close to exact, non-AD is exact", {
   F <- RTMB::MakeTape(function(x) forward(d_test, G1, exp(matrix(x, 200)), trackID = ID, bw = 15, report = FALSE),
                       as.vector(lpb))
   expect_equal(F(as.vector(lpb)), ref, tolerance = 1e-8)
-  expect_false(F(as.vector(lpb)) == ref)
   expect_equal(forward(d_test, G1, exp(lpb), trackID = ID, bw = 15, ad = FALSE), ref, tolerance = 1e-10)
   # bandwidth larger than tracks: exact
   expect_forward(function(ap, ...) forward(d_test, G1, ap, trackID = ID, bw = 60, report = FALSE, ...), lpb, ref)

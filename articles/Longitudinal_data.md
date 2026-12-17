@@ -122,7 +122,7 @@ system.time(
   opt_pool <- nlminb(obj_pool$par, obj_pool$fn, obj_pool$gr)
 )
 #>    user  system elapsed 
-#>   0.215   0.000   0.215
+#>   0.215   0.000   0.216
 mod_pool = lama(obj_pool)
 ```
 
@@ -349,7 +349,7 @@ system.time(
   opt_re <- nlminb(obj_re$par, obj_re$fn, obj_re$gr)
 )
 #>    user  system elapsed 
-#>   3.939   0.103   4.042
+#>   3.990   0.105   4.096
 mod_re = lama(obj_re)
 ```
 

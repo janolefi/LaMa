@@ -163,7 +163,7 @@ dat$Ni # aggregate sizes, 41 states in total
 obj = MakeADFun(nll, par, silent = TRUE)
 system.time(opt <- nlminb(obj$par, obj$fn, obj$gr))
 #>    user  system elapsed 
-#>   0.045   0.000   0.045
+#>   0.041   0.001   0.041
 ```
 
 ### Results
@@ -300,7 +300,7 @@ dat = list(step = muskox$step, Ni = c(20, 20, 30))
 obj_muskox = MakeADFun(nll_muskox, par, silent = TRUE)
 system.time(opt_muskox <- nlminb(obj_muskox$par, obj_muskox$fn, obj_muskox$gr))
 #>    user  system elapsed 
-#>   2.723   0.000   2.723
+#>    2.51    0.00    2.51
 
 mod_muskox = lama(obj_muskox)
 summary(mod_muskox)
@@ -400,7 +400,7 @@ dat = list(step = muskox$step, Ni = c(20, 20, 30),
 obj_periodic = MakeADFun(nll_periodic, par, silent = TRUE)
 system.time(opt_periodic <- nlminb(obj_periodic$par, obj_periodic$fn, obj_periodic$gr))
 #>    user  system elapsed 
-#>   4.132   0.000   4.132
+#>   3.875   0.000   3.875
 
 mod_periodic = lama(obj_periodic)
 c(AIC(mod_muskox), AIC(mod_periodic))

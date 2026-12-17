@@ -222,7 +222,7 @@ system.time(
 #> outer 6 - sp: 0.308 0.114 
 #> outer 7 - sp: 0.308 0.114
 #>    user  system elapsed 
-#>   5.520   0.074   5.598
+#>   5.737   0.073   5.812
 ```
 
 The `mod1` object is now a list that contains everything that is
@@ -446,7 +446,7 @@ system.time(
 #> Converged
 #> Final sp: 1.03 1.01 1.746
 #>    user  system elapsed 
-#>  12.620   0.038  10.064
+#>  12.933   0.027  10.321
 ```
 
 After fitting the model, we can easily visualise the smooth densities:
@@ -599,7 +599,7 @@ system.time(
 #> Converged
 #> Final sp: 22.901 7.218 8.756 4.176
 #>    user  system elapsed 
-#>  14.193   0.032  14.229
+#>  14.672   0.023  14.696
 ```
 
 Having fitted the model, we can visualise the results. We first decode

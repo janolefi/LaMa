@@ -209,6 +209,39 @@ method that uses gradients only is typically much faster.
 opt = nlminb(obj$par, obj$fn, obj$gr) # minimisation
 ```
 
+The likelihood of an HMM usually has several local optima, and
+[`nlminb()`](https://rdrr.io/r/stats/nlminb.html) only finds one close
+to the initial values. At least for the first fit of a model, we
+therefore recommend
+[`multistart()`](https://janolefi.github.io/LaMa/reference/multistart.md),
+which repeats the optimisation from random perturbations of the initial
+parameters and stops once further optima are unlikely:
+
+``` r
+
+opt = multistart(obj, seed = 1) # seed only for reproducibility
+#> start 1 - nll: 10847.12 
+#> start 2 - nll: 10847.12 
+#> start 3 - nll: 10847.12 
+#> start 4 - nll: 10847.12 
+#> start 5 - nll: 13608.75 
+#> start 6 - nll: 10847.12 
+#> start 7 - nll: 10847.12 
+#> start 8 - nll: 10847.12 
+#> start 9 - nll: 10847.12 
+#> start 10 - nll: 10847.12 
+#> 10 starts, 9 converged, 1 distinct optima, best reached 9 times; stopped: Bayesian stopping rule
+```
+
+Most starts reach the same, lowest negative log-likelihood, so we can be
+fairly sure – though never certain – that this is the global optimum.
+One start got stuck at a much worse value, and with a single run from
+such initial values, we might not have noticed. Nothing else changes in
+the workflow, as `obj` remembers the best fit, but the order of the
+states can differ between starts. See
+[`?multistart`](https://janolefi.github.io/LaMa/reference/multistart.md)
+for how far the starts are spread (`sd`) and when to stop.
+
 [`lama()`](https://janolefi.github.io/LaMa/reference/lama.md) then runs
 the reporting at the estimated parameters and returns a model object.
 Printing it gives a short overview, while
@@ -247,7 +280,7 @@ summary(mod)
 #> sigma 0.2015 1.491
 #> 
 #> Log-likelihood: -10847.12   AIC: 21706.25   BIC: 21749.51
-#> Maximum gradient component: 0.0141
+#> Maximum gradient component: 0.00369
 ```
 
 All reported quantities are elements of `mod`. Besides our own
@@ -261,10 +294,10 @@ always reports `delta`, `Gamma` and `allprobs`.
 
 mod$Gamma # estimated t.p.m.
 #>           S1        S2
-#> S1 0.8269542 0.1730458
-#> S2 0.1608473 0.8391527
+#> S1 0.8269545 0.1730455
+#> S2 0.1608471 0.8391529
 mod$mu    # estimated state-dependent means
-#> [1] 0.3034935 2.5057090
+#> [1] 0.3034937 2.5057090
 AIC(mod)
 #> [1] 21706.25
 ```
@@ -328,9 +361,9 @@ head(sim)
 #>   state     step
 #> 1     2 2.827231
 #> 2     2 1.838420
-#> 3     2 1.242336
+#> 3     2 1.242337
 #> 4     2 3.102050
-#> 5     2 2.325925
+#> 5     2 2.325926
 #> 6     2 3.812471
 ```
 

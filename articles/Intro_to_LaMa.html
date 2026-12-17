@@ -262,12 +262,39 @@ We do not supply the Hessian, as a quasi-Newton method that uses
 gradients only is typically much faster.</p>
 <div class="sourceCode" id="cb7"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">opt</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/nlminb.html" class="external-link">nlminb</a></span><span class="op">(</span><span class="va">obj</span><span class="op">$</span><span class="va">par</span>, <span class="va">obj</span><span class="op">$</span><span class="va">fn</span>, <span class="va">obj</span><span class="op">$</span><span class="va">gr</span><span class="op">)</span> <span class="co"># minimisation</span></span></code></pre></div>
+<p>The likelihood of an HMM usually has several local optima, and
+<code><a href="https://rdrr.io/r/stats/nlminb.html" class="external-link">nlminb()</a></code> only finds one close to the initial values. At
+least for the first fit of a model, we therefore recommend
+<code><a href="../reference/multistart.html">multistart()</a></code>, which repeats the optimisation from random
+perturbations of the initial parameters and stops once further optima
+are unlikely:</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">opt</span> <span class="op">=</span> <span class="fu"><a href="../reference/multistart.html">multistart</a></span><span class="op">(</span><span class="va">obj</span>, seed <span class="op">=</span> <span class="fl">1</span><span class="op">)</span> <span class="co"># seed only for reproducibility</span></span>
+<span><span class="co">#&gt; start 1 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 2 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 3 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 4 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 5 - nll: 13608.75 </span></span>
+<span><span class="co">#&gt; start 6 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 7 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 8 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 9 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; start 10 - nll: 10847.12 </span></span>
+<span><span class="co">#&gt; 10 starts, 9 converged, 1 distinct optima, best reached 9 times; stopped: Bayesian stopping rule</span></span></code></pre></div>
+<p>Most starts reach the same, lowest negative log-likelihood, so we can
+be fairly sure – though never certain – that this is the global optimum.
+One start got stuck at a much worse value, and with a single run from
+such initial values, we might not have noticed. Nothing else changes in
+the workflow, as <code>obj</code> remembers the best fit, but the order
+of the states can differ between starts. See <code><a href="../reference/multistart.html">?multistart</a></code>
+for how far the starts are spread (<code>sd</code>) and when to
+stop.</p>
 <p><code><a href="../reference/lama.html">lama()</a></code> then runs the reporting at the estimated
 parameters and returns a model object. Printing it gives a short
 overview, while <code><a href="https://rdrr.io/r/base/summary.html" class="external-link">summary()</a></code> shows the estimated state process
 (transition probability matrix, stationary distribution and mean dwell
 times) and all reported quantities:</p>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">mod</span> <span class="op">=</span> <span class="fu"><a href="../reference/lama.html">lama</a></span><span class="op">(</span><span class="va">obj</span><span class="op">)</span></span>
 <span><span class="va">mod</span></span>
 <span><span class="co">#&gt; Latent Markov model with 2 states (discrete time, homogeneous)</span></span>
@@ -297,18 +324,18 @@ times) and all reported quantities:</p>
 <span><span class="co">#&gt; sigma 0.2015 1.491</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Log-likelihood: -10847.12   AIC: 21706.25   BIC: 21749.51</span></span>
-<span><span class="co">#&gt; Maximum gradient component: 0.0141</span></span></code></pre></div>
+<span><span class="co">#&gt; Maximum gradient component: 0.00369</span></span></code></pre></div>
 <p>All reported quantities are elements of <code>mod</code>. Besides our
 own <code><a href="https://rdrr.io/pkg/RTMB/man/TMB-interface.html" class="external-link">REPORT()</a></code>s, <code><a href="../reference/forward.html">forward()</a></code> always reports
 <code>delta</code>, <code>Gamma</code> and <code>allprobs</code>.
 <code><a href="https://rdrr.io/r/stats/AIC.html" class="external-link">AIC()</a></code> and <code><a href="https://rdrr.io/r/stats/AIC.html" class="external-link">BIC()</a></code> work as for other models:</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">mod</span><span class="op">$</span><span class="va">Gamma</span> <span class="co"># estimated t.p.m.</span></span>
 <span><span class="co">#&gt;           S1        S2</span></span>
-<span><span class="co">#&gt; S1 0.8269542 0.1730458</span></span>
-<span><span class="co">#&gt; S2 0.1608473 0.8391527</span></span>
+<span><span class="co">#&gt; S1 0.8269545 0.1730455</span></span>
+<span><span class="co">#&gt; S2 0.1608471 0.8391529</span></span>
 <span><span class="va">mod</span><span class="op">$</span><span class="va">mu</span>    <span class="co"># estimated state-dependent means</span></span>
-<span><span class="co">#&gt; [1] 0.3034935 2.5057090</span></span>
+<span><span class="co">#&gt; [1] 0.3034937 2.5057090</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/stats/AIC.html" class="external-link">AIC</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span></span>
 <span><span class="co">#&gt; [1] 21706.25</span></span></code></pre></div>
 </div>
@@ -318,7 +345,7 @@ own <code><a href="https://rdrr.io/pkg/RTMB/man/TMB-interface.html" class="exter
 <p>The model object contains everything needed for downstream tasks. We
 can decode the most probable state sequence with <code><a href="../reference/viterbi.html">viterbi()</a></code>
 and plot the decoded time series</p>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">mod</span><span class="op">$</span><span class="va">states</span> <span class="op">=</span> <span class="fu"><a href="../reference/viterbi.html">viterbi</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span></span>
 <span></span>
 <span><span class="co"># defining color vector</span></span>
@@ -334,7 +361,7 @@ and plot the decoded time series</p>
 parameters, the estimated state-dependent distributions can be plotted
 directly from the model object, weighted by the local state
 probabilities:</p>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">mod</span>, type <span class="op">=</span> <span class="st">"statedens"</span><span class="op">)</span></span></code></pre></div>
 <p><img src="Intro_to_LaMa_files/figure-html/statedepdist-1.png" class="r-plt" alt="" width="75%" style="display: block; margin: auto;"></p>
 <p>We can do some model checking using
@@ -342,21 +369,21 @@ probabilities:</p>
 distributed if the model is correct. <code>pseudo_res(mod)</code>
 computes them from the model object alone, and <code>plot(mod)</code>
 plots them directly (with one row per data stream):</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span></span></code></pre></div>
 <p><img src="Intro_to_LaMa_files/figure-html/pres-1.png" class="r-plt" alt="" width="75%" style="display: block; margin: auto;"></p>
 <p>Finally, <code><a href="https://rdrr.io/r/stats/simulate.html" class="external-link">simulate()</a></code> simulates states and observations
 from the fitted model, e.g. to check whether it reproduces features of
 the data, or for simulation studies:</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">sim</span> <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/stats/simulate.html" class="external-link">simulate</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">sim</span><span class="op">)</span></span>
 <span><span class="co">#&gt;   state     step</span></span>
 <span><span class="co">#&gt; 1     2 2.827231</span></span>
 <span><span class="co">#&gt; 2     2 1.838420</span></span>
-<span><span class="co">#&gt; 3     2 1.242336</span></span>
+<span><span class="co">#&gt; 3     2 1.242337</span></span>
 <span><span class="co">#&gt; 4     2 3.102050</span></span>
-<span><span class="co">#&gt; 5     2 2.325925</span></span>
+<span><span class="co">#&gt; 5     2 2.325926</span></span>
 <span><span class="co">#&gt; 6     2 3.812471</span></span></code></pre></div>
 <blockquote>
 <p>Continue reading with <a href="https://janolefi.github.io/LaMa/articles/Finer_control.html"><strong>Finer

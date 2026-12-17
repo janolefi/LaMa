@@ -235,7 +235,7 @@ system.time(
   opt <- nlminb(obj$par, obj$fn, obj$gr)
 )
 #>    user  system elapsed 
-#>   0.377   0.000   0.377
+#>   0.254   0.000   0.255
 mod = lama(obj)
 ```
 
@@ -450,7 +450,7 @@ system.time(
   opt2 <- nlminb(obj2$par, obj2$fn, obj2$gr)
 )
 #>    user  system elapsed 
-#>   1.399   0.000   1.399
+#>   0.936   0.000   0.936
 mod2 = lama(obj2)
 ```
 

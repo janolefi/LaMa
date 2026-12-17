@@ -139,7 +139,7 @@
 <span>  <span class="va">opt</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/nlminb.html" class="external-link">nlminb</a></span><span class="op">(</span><span class="va">obj</span><span class="op">$</span><span class="va">par</span>, <span class="va">obj</span><span class="op">$</span><span class="va">fn</span>, <span class="va">obj</span><span class="op">$</span><span class="va">gr</span><span class="op">)</span></span>
 <span><span class="op">)</span></span>
 <span><span class="co">#&gt;    user  system elapsed </span></span>
-<span><span class="co">#&gt;   0.124   0.006   0.147</span></span></code></pre></div>
+<span><span class="co">#&gt;   0.104   0.001   0.106</span></span></code></pre></div>
 <p>Really fast for 10.000 data points!</p>
 <p><code><a href="reference/lama.html">lama()</a></code> turns the fitted object into a model object, which gives a summary, state decoding, plots, residuals and simulation:</p>
 <div class="sourceCode" id="cb6"><pre class="downlit sourceCode r">
@@ -167,7 +167,7 @@
 <span><span class="co">#&gt; sigma 0.2015 1.491</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Log-likelihood: -10847.12   AIC: 21706.25   BIC: 21749.51</span></span>
-<span><span class="co">#&gt; Maximum gradient component: 0.00335</span></span>
+<span><span class="co">#&gt; Maximum gradient component: 0.00331</span></span>
 <span></span>
 <span><span class="va">states</span> <span class="op">=</span> <span class="fu"><a href="reference/viterbi.html">viterbi</a></span><span class="op">(</span><span class="va">mod</span><span class="op">)</span> <span class="co"># most probable state sequence</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/graphics/plot.default.html" class="external-link">plot</a></span><span class="op">(</span><span class="va">mod</span>, type <span class="op">=</span> <span class="st">"statedens"</span><span class="op">)</span> <span class="co"># estimated state-dependent distributions</span></span></code></pre></div>

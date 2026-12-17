@@ -334,10 +334,11 @@ tpm_inhom <- function(Z, beta,
     }
     
     # Normalise rows to sum to 1
-    for(i in seq_len(N)){
-      # transposing is necessary because Gamma[i,,] / colSums(Gamma[i,,]) does not work as expected
-      Gamma[i, , ] <- t(t(Gamma[i, , ]) / rowSums(t(Gamma[i, , ])))
-    }
+    # rowsums: matrix with the row sums of all states (rows) at all time points (columns)
+    # (vectorised over time, as rowSums() is slow with AD)
+    rowsums <- 0
+    for(j in seq_len(N)) rowsums <- rowsums + Gamma[, j, ]
+    for(j in seq_len(N)) Gamma[, j, ] <- Gamma[, j, ] / rowsums
   }
   
   # naming
@@ -1199,7 +1200,10 @@ tpm_switch <- function(beta = NULL, Z = NULL, byrow = FALSE, report = TRUE){
       columns <- i + (seq_len(N - 2) - 1) * N
     }
     expEta <- exp(cbind(0, Eta[, columns, drop = FALSE]))
-    omega[i, -i, ] <- t(expEta / rowSums(expEta))
+    # row sums, vectorised over the rows of Z (rowSums() is slow with AD)
+    rowsums <- 0
+    for(j in seq_len(N - 1)) rowsums <- rowsums + expEta[, j]
+    omega[i, -i, ] <- t(expEta / rowsums)
   }
 
   states <- paste0("S", 1:N)

@@ -29,6 +29,19 @@ test_that("tpm_switch: values as tpm_emb() in LaMa <= 3.1.0, rows and diagonal",
   expect_error(tpm_switch(1:4), "nStates \\* \\(nStates - 2\\)")
 })
 
+test_that("tpm_switch: design matrix, one matrix at a time gives the same, with and without AD", {
+  set.seed(1)
+  for(N in 2:4) for(n in c(1, 7)) {
+    Z <- cbind(1, rnorm(n))
+    K <- N * (N - 2)
+    b <- rnorm(2 * K)
+    f <- function(b) c(tpm_switch(matrix(b, K, 2), Z, report = FALSE))
+    one <- sapply(seq_len(n), function(t) tpm_switch(c(matrix(b, K, 2) %*% Z[t, ])))
+    expect_equal(f(b), c(one))
+    if(N > 2) expect_equal(RTMB::MakeTape(f, b)(b), c(one)) # 2 states: no parameters
+  }
+})
+
 test_that("tpm_switch: byrow", {
   p <- c(0.5, -1, 0.2, 0, 0.3, -0.4, 1, -0.1)
   omega <- tpm_switch(p, byrow = TRUE)

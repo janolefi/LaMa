@@ -20,6 +20,27 @@ test_that("tpm_g() and generator_g() are deprecated and give the same results", 
   expect_equal(tpm(beta[, 1:2], z, report = FALSE), tpm(beta[, 1:2], cbind(1, z), report = FALSE))
 })
 
+test_that("tpm() with a design matrix: AD version agrees with C++ and with one matrix at a time", {
+  set.seed(1)
+  for(N in 2:4) for(n in c(1, 7)) { # also a single observation
+    Z <- cbind(1, matrix(rnorm(2 * n), n))
+    K <- N * (N - 1)
+    b <- rnorm(3 * K)
+    for(byrow in c(FALSE, TRUE)) for(ref in list(1:N, rep(1, N))) {
+      f <- function(b) c(tpm(matrix(b, K), Z, byrow = byrow, ref = ref, report = FALSE))
+      F <- RTMB::MakeTape(f, b)
+      one <- sapply(seq_len(n), function(t) tpm(c(matrix(b, K) %*% Z[t, ]), byrow = byrow, ref = ref, report = FALSE))
+      expect_equal(F(b), f(b)) # AD vs C++
+      expect_equal(F(b), c(one))
+      num <- sapply(seq_along(b), function(k) {
+        e <- replace(0 * b, k, 1e-5)
+        (f(b + e) - f(b - e)) / 2e-5
+      })
+      expect_equal(F$jacobian(b), num, tolerance = 1e-6)
+    }
+  }
+})
+
 test_that("deprecated(): message once per session", {
   expect_message(deprecated("old() is deprecated, test."), "old")
   expect_silent(deprecated("old() is deprecated, test."))

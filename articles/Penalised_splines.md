@@ -222,7 +222,7 @@ system.time(
 #> outer 6 - sp: 0.308 0.114 
 #> outer 7 - sp: 0.308 0.114
 #>    user  system elapsed 
-#>   5.737   0.073   5.812
+#>   5.504   0.074   5.578
 ```
 
 The `mod1` object is now a list that contains everything that is
@@ -351,7 +351,7 @@ opt = nlminb(obj$par, obj$fn, obj$gr)
 mod = lama(obj)
 
 # visualising the results
-plot(mod, type = "statedens", weights = "stationary", breaks = 50, n = 500,
+plot(mod, type = "statedens", weights = "stationary", breaks = 50,
      xlab = "log(ODBA)")
 ```
 
@@ -446,7 +446,7 @@ system.time(
 #> Converged
 #> Final sp: 1.03 1.01 1.746
 #>    user  system elapsed 
-#>  12.933   0.027  10.321
+#>  12.599   0.031  10.030
 ```
 
 After fitting the model, we can easily visualise the smooth densities:
@@ -599,7 +599,7 @@ system.time(
 #> Converged
 #> Final sp: 22.901 7.218 8.756 4.176
 #>    user  system elapsed 
-#>  14.672   0.023  14.696
+#>  14.070   0.031  14.105
 ```
 
 Having fitted the model, we can visualise the results. We first decode

@@ -99,6 +99,8 @@
 <code><a href="../reference/TIC.html">TIC()</a></code> gives the Takeuchi information criterion, whose penalty, the effective number of parameters <code>tr(J H^{-1})</code>, uses the HAC covariance by default; several models are compared as with <code><a href="https://rdrr.io/r/stats/AIC.html" class="external-link">AIC()</a></code>
 </li>
 <li>
+<code>plot(mod, type = "statedens")</code> draws smooth curves for narrow densities: besides the <code>n</code> grid points on the whole range (now 100 by default), there are <code>n</code> points on the range of each state</li>
+<li>
 <code>pseudo_res(mod)</code>: each density keeps its own family. Before, all data streams got the family of the last density found in the likelihood function, so that a continuous stream got discrete residuals if a discrete density was also used</li>
 <li>
 <code><a href="../reference/multistart.html">multistart()</a></code>: runs that reach the best negative log-likelihood count as converged whatever the convergence code, and the limit for the gradient is relative to the negative log-likelihood. Before, good runs were often not counted for large data sets</li>

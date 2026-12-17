@@ -81,7 +81,9 @@ Further arguments for `type = "statedens"`:
 
 - `n`:
 
-  number of grid points for continuous distributions
+  number of grid points for continuous distributions (default 100): `n`
+  on the whole range, and `n` more on the range of each state, such that
+  narrow densities are also smooth
 
 - `legend`:
 

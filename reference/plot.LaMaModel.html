@@ -109,7 +109,8 @@ This needs <code>allprobs</code> to be the product of matrices from <code><a hre
 <dd><p>line width</p></dd>
 
   <dt><code>n</code></dt>
-<dd><p>number of grid points for continuous distributions</p></dd>
+<dd><p>number of grid points for continuous distributions (default 100): <code>n</code> on the whole range,
+  and <code>n</code> more on the range of each state, such that narrow densities are also smooth</p></dd>
 
   <dt><code>legend</code></dt>
 <dd><p>position of the legend, e.g. <code>"topright"</code> (default), or <code>FALSE</code> for none</p></dd>

@@ -123,6 +123,9 @@
   parameters `tr(J H^{-1})`, uses the HAC covariance by default; several
   models are compared as with
   [`AIC()`](https://rdrr.io/r/stats/AIC.html)
+- `plot(mod, type = "statedens")` draws smooth curves for narrow
+  densities: besides the `n` grid points on the whole range (now 100 by
+  default), there are `n` points on the range of each state
 - `pseudo_res(mod)`: each density keeps its own family. Before, all data
   streams got the family of the last density found in the likelihood
   function, so that a continuous stream got discrete residuals if a

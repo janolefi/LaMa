@@ -145,7 +145,7 @@ system.time(
   opt <- nlminb(obj$par, obj$fn, obj$gr)
 )
 #>    user  system elapsed 
-#>   0.124   0.006   0.147
+#>   0.104   0.001   0.106
 ```
 
 Really fast for 10.000 data points!
@@ -178,7 +178,7 @@ summary(mod)
 #> sigma 0.2015 1.491
 #> 
 #> Log-likelihood: -10847.12   AIC: 21706.25   BIC: 21749.51
-#> Maximum gradient component: 0.00335
+#> Maximum gradient component: 0.00331
 
 states = viterbi(mod) # most probable state sequence
 plot(mod, type = "statedens") # estimated state-dependent distributions

@@ -86,6 +86,10 @@
 <div class="section level3">
 <h3 id="other-changes-3-2-0">Other changes<a class="anchor" aria-label="anchor" href="#other-changes-3-2-0"></a></h3>
 <ul><li>
+<code><a href="../reference/forward.html">forward()</a></code> with AD: <code>MakeADFun()</code> is much faster for long time series, as the forward algorithm tapes a few steps once and then replays this tape (for example 2.2 to 0.05 seconds for 2 states and 50,000 observations), also with <code>bw</code>. Likelihood and gradients, and the size of the tape, are the same as before</li>
+<li>
+<code>tpm(beta, Z)</code> and <code>tpm_switch(beta, Z)</code> with AD are about 10 to 30 times faster when taping, as the rows are normalised with vectorised row sums</li>
+<li>
 <code>vcov(mod, type = )</code> gives robust covariances that remain valid if the model is misspecified: <code>"sandwich"</code> with the outer product of the scores, <code>"HAC"</code> (heteroskedasticity and autocorrelation consistent) for serially dependent scores within tracks, and <code>"cluster"</code> for independent tracks or groups of tracks</li>
 <li>
 <code>type = "HAC"</code> uses the Quadratic Spectral kernel by default (or <code>kernel = "Bartlett"</code>, Newey-West) with the data-driven bandwidth of Andrews (1991), or a given <code>bw</code>; all lags are computed exactly with the fast Fourier transform</li>

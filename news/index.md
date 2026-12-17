@@ -95,6 +95,15 @@
 
 ### Other changes
 
+- [`forward()`](https://janolefi.github.io/LaMa/reference/forward.md)
+  with AD: `MakeADFun()` is much faster for long time series, as the
+  forward algorithm tapes a few steps once and then replays this tape
+  (for example 2.2 to 0.05 seconds for 2 states and 50,000
+  observations), also with `bw`. Likelihood and gradients, and the size
+  of the tape, are the same as before
+- `tpm(beta, Z)` and `tpm_switch(beta, Z)` with AD are about 10 to 30
+  times faster when taping, as the rows are normalised with vectorised
+  row sums
 - `vcov(mod, type = )` gives robust covariances that remain valid if the
   model is misspecified: `"sandwich"` with the outer product of the
   scores, `"HAC"` (heteroskedasticity and autocorrelation consistent)

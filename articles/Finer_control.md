@@ -160,7 +160,7 @@ system.time(
   opt <- nlm(nll, par, x = x)
 )
 #>    user  system elapsed 
-#>   0.102   0.010   0.113
+#>   0.071   0.005   0.075
 ```
 
 This is fast because
@@ -178,7 +178,7 @@ system.time({
   opt_ad <- nlminb(obj$par, obj$fn, obj$gr)
 })
 #>    user  system elapsed 
-#>   0.115   0.000   0.115
+#>   0.040   0.000   0.039
 ```
 
 For such a small and simple model, it hardly matters whether we use AD.

@@ -280,6 +280,14 @@ safe_chol_inv_sparse <- function(M, silent = 1, max_attempts = 50) {
 # getting ad_context from RTMB (not exported)
 ad_context <- get("ad_context", envir = asNamespace("RTMB"), inherits = FALSE)
 
+# which entries of x are constant zeros, i.e. zero for all parameter values?
+isConstant <- get("isConstant", envir = asNamespace("RTMB"), inherits = FALSE)
+getValues <- get("getValues", envir = asNamespace("RTMB"), inherits = FALSE)
+constant_zero <- function(x) {
+  if(!inherits(x, "advector")) return(x == 0)
+  isConstant(x) & unclass(getValues(x)) == 0
+}
+
 ## With TapeConfig(matmul = "plain"), RTMB records a product of a constant design
 ## matrix Z and AD coefficients scalar by scalar, skipping only exact zeros of Z. For
 ## large, dense Z (e.g. thin plate splines on many observations) that tape can need

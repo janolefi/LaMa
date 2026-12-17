@@ -430,83 +430,114 @@ run_forward <- function(inp, ad = NULL){
   as.numeric(l + wsum(inp$shift))
 }
 
+# Tape of m forward steps. Taping is slow, as each operation in R takes time, but calling a tape
+# inside another one only copies its operations. So forward_ad() tapes a few steps once and then
+# calls this tape along the time series. The final tape is the same as when taping each step.
+# - input: phi, the entries nz of Gamma (nG slices, either one for all steps or one per step),
+#   and m rows of allprobs
+# - output: phi after the m steps and the normalising sum of each step
+tape_steps <- function(m, nStates, nz, nG) {
+  iGamma <- nStates + seq_len(length(nz) * nG)
+  iProbs <- nStates + length(iGamma) + seq_len(m * nStates)
+
+  MakeTape(function(x) {
+    "[<-" <- ADoverload("[<-")
+    "c" <- ADoverload("c")
+
+    phi <- matrix(x[1:nStates], nrow = 1)
+    Gamma_nz <- matrix(x[iGamma], ncol = nG)
+    allprobs <- matrix(x[iProbs], nrow = m)
+
+    Gamma_t <- AD(matrix(0, nStates, nStates)) # entries that are not in nz stay zero
+    sums <- AD(numeric(m))
+    for(t in seq_len(m)) {
+      if(t <= nG) Gamma_t[nz] <- Gamma_nz[, t] # if nG = 1, only set in the first step
+      foo <- (phi %*% Gamma_t) * allprobs[t, , drop = FALSE]
+      sums[t] <- sum(foo)
+      phi <- foo / sums[t]
+    }
+    c(phi, sums)
+  }, rep(0.5, nStates + length(iGamma) + length(iProbs)))
+}
+
 # forward algorithm in R, taped by RTMB for automatic differentiation
 # w: optional weights of the log-likelihood contributions (see run_forward())
 forward_ad <- function(inp, w = NULL){
+  "c" <- ADoverload("c")
 
-  Gamma <- inp$Gamma
+  allprobs <- inp$allprobs
   bw <- inp$bw
-  nStates <- ncol(inp$allprobs)
+  nStates <- ncol(allprobs)
+  states <- seq_len(nStates)
 
-  # log-likelihood contribution of observation t, weighted if w is given
-  lc <- function(sumfoo, t) if(is.null(w)) log(sumfoo) else w[t] * log(sumfoo)
+  # Gamma as matrix with one column per slice, without the entries that are zero in all slices
+  homogeneous <- dim(inp$Gamma)[3] == 1
+  Gamma <- matrix(inp$Gamma, nrow = nStates^2)
+  nz <- which(rowSums(!constant_zero(Gamma)) > 0)
+  Gamma <- Gamma[nz, , drop = FALSE]
+
+  # Tapes of different numbers of steps, largest first
+  # If banded, blocks need bw - 1 steps (warm-up) and bw steps (likelihood)
+  sizes <- sort(unique(c(bw, bw - 1, 100, 10, 1)), decreasing = TRUE)
+  sizes <- sizes[sizes <= min(bw, max(inp$end - inp$start))] # longer ones are never used
+  tapes <- lapply(sizes, function(m) tape_steps(m, nStates, nz, if(homogeneous) 1 else m))
+
+  # Moves phi from time t to time end, always calling the largest tape that still fits
+  # returns phi and the normalising sums of t + 1, ..., end
+  run_steps <- function(phi, t, end) {
+    sums <- list(AD(numeric(0)))
+    for(k in seq_along(sizes)) {
+      while(t + sizes[k] <= end) {
+        ind <- t + seq_len(sizes[k])
+        Gamma_ind <- Gamma[, if(homogeneous) 1 else inp$gidx[ind]]
+        out <- tapes[[k]](c(phi, Gamma_ind, allprobs[ind, ]))
+        phi <- out[states]
+        sums[[length(sums) + 1]] <- out[-states]
+        t <- t + sizes[k]
+      }
+    }
+    list(phi = phi, sums = do.call("c", sums))
+  }
+
+  # log-likelihood contributions of the observations ind, weighted if w is given
+  lc <- function(sums, ind) if(is.null(w)) sum(log(sums)) else sum(w[ind] * log(sums))
 
   # Initialising log-likelihood at 0
   l <- 0
 
   for(i in seq_along(inp$start)) {
-    ind <- inp$start[i]:inp$end[i] # indices of track i
-
-    allprobs_i <- inp$allprobs[ind, , drop = FALSE] # matrix
-    delta_i <- inp$delta[i, , drop = FALSE] # matrix
-    gidx_i <- inp$gidx[ind] # Gamma slices of track i
+    start <- inp$start[i]
+    end <- inp$end[i]
 
     # Initialize forward algorithm
-    foo <- delta_i * allprobs_i[1, , drop = FALSE]
+    foo <- inp$delta[i, ] * allprobs[start, ]
     sumfoo <- sum(foo)
-    phi <- foo / sumfoo
-    l <- l + lc(sumfoo, ind[1])
-
-    if(is.null(bw)) {
-      k <- length(ind)
-    } else {
-      k <- bw
-    }
+    l <- l + lc(sumfoo, start)
 
     # Regular forward algorithm
     # If banded, only runs first block
-    for(t in seq_len(min(k, length(ind)))[-1]) {
-      foo <- (phi %*% Gamma[, , gidx_i[t]]) * allprobs_i[t, , drop = FALSE]
-      sumfoo <- sum(foo)
-      phi <- foo / sumfoo
-      l <- l + lc(sumfoo, ind[t])
-    }
+    last <- if(is.null(bw)) end else min(start + bw - 1, end)
+    steps <- run_steps(foo / sumfoo, start, last)
+    l <- l + lc(steps$sums, start + seq_len(last - start))
 
     # If banded, the approximation is as follows:
     # - separate the log likelihood into blocks of size bw
     # - for each block, starting at time t
     #   - initialise with uniform distribution at t-bw
     #   - use observations from t-bw to t-1 to update (scaled) forward variable to get close approx to true one
-    #   - compute likelihood of block from t to t + bw using this approximation
+    #   - compute likelihood of block from t to t + bw - 1 using this approximation
     #   - this way, blocks are independent after a time lag of 2 * bw (at most)
 
     # If banded, run this banded version below for remaining blocks
-    if(!is.null(bw) & (k < length(ind))) {
-      stateDist <- rep(1, nStates) / nStates
-
-      startInd <- k + 1
-      endInd <- 2 * k
-      nBlocks <- ceiling(length(ind) / k) - 1 # number of remaining blocks
-
-      for(b in seq_len(nBlocks)) {
-        # updating forward variable to get good approximation
-        foo <- stateDist * allprobs_i[startInd-k, , drop = FALSE]
-        foo <- foo / sum(foo)
-        for(t in (startInd-k+1):(startInd - 1)) {
-          foo <- (foo %*% Gamma[, , gidx_i[t]]) * allprobs_i[t, , drop = FALSE]
-          foo <- foo / sum(foo)
-        }
-        # computing likelihood of this block based on approx forward variable
-        end <- min(endInd, length(ind))
-        for(t in startInd:end) {
-          foo <- (foo %*% Gamma[, , gidx_i[t]]) * allprobs_i[t, , drop = FALSE]
-          sumfoo <- sum(foo)
-          foo <- foo / sumfoo
-          l <- l + lc(sumfoo, ind[t])
-        }
-        startInd <- startInd + k
-        endInd <- endInd + k
-      }
+    while(last < end) {
+      t <- last + 1 # first observation of this block
+      last <- min(last + bw, end)
+      # updating forward variable to get good approximation
+      foo <- allprobs[t - bw, ] / nStates
+      phi <- run_steps(foo / sum(foo), t - bw, t - 1)$phi
+      # computing likelihood of this block based on approx forward variable
+      steps <- run_steps(phi, t - 1, last)
+      l <- l + lc(steps$sums, t:last)
     }
   }
   l

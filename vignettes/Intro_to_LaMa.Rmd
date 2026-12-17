@@ -132,6 +132,14 @@ We fit the model with `nlminb()`, providing the gradient. We do not supply the H
 opt = nlminb(obj$par, obj$fn, obj$gr) # minimisation
 ```
 
+The likelihood of an HMM usually has several local optima, and `nlminb()` only finds one close to the initial values. At least for the first fit of a model, we therefore recommend `multistart()`, which repeats the optimisation from random perturbations of the initial parameters and stops once further optima are unlikely:
+
+```{r multistart}
+opt = multistart(obj, seed = 1) # seed only for reproducibility
+```
+
+Most starts reach the same, lowest negative log-likelihood, so we can be fairly sure -- though never certain -- that this is the global optimum. One start got stuck at a much worse value, and with a single run from such initial values, we might not have noticed. Nothing else changes in the workflow, as `obj` remembers the best fit, but the order of the states can differ between starts. See `?multistart` for how far the starts are spread (`sd`) and when to stop.
+
 `lama()` then runs the reporting at the estimated parameters and returns a model object. Printing it gives a short overview, while `summary()` shows the estimated state process (transition probability matrix, stationary distribution and mean dwell times) and all reported quantities:
 
 ```{r summary}
